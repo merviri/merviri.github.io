@@ -1,5 +1,8 @@
 import {
   boteParaSaldar,
+  botePorDefecto,
+  hayQueLlamarloRutina,
+  ultimoGastoDe,
   comoSaldar,
   dinero,
   exportarCsv,
@@ -134,5 +137,37 @@ describe("balance entre las dos", () => {
     ]);
     expect(s.map((x) => [x.moneda, x.p1])).toEqual([["EUR", 500], ["GBP", -2500]]);
     expect(boteParaSaldar([casa, londres], s[1]!)).toBe("londres");
+  });
+});
+
+describe("bote por defecto y último gasto de cada una", () => {
+  const bote = (id: string, extra: Partial<Bote> = {}): Bote => ({ id, nombre: id, emoji: "💶", moneda: "EUR", amigos: [], archivado: false, ...extra });
+
+  it("por defecto va a «Rutina»; si no hay, al bote del día a día", () => {
+    expect(botePorDefecto([bote("viaje"), bote("casa", { nombre: "Casa" })])?.id).toBe("casa");
+    expect(botePorDefecto([bote("viaje"), bote("casa", { nombre: "Casa" }), bote("r", { nombre: "rutina " })])?.id).toBe("r");
+    expect(botePorDefecto([bote("r", { nombre: "Rutina", archivado: true }), bote("casa", { nombre: "Gastos" })])?.id).toBe("casa");
+    expect(botePorDefecto([])).toBeNull();
+  });
+
+  it("el bote «Casa» pasa a llamarse «Rutina» solo si nadie lo ha cambiado", () => {
+    expect(hayQueLlamarloRutina([bote("casa", { nombre: "Casa" })])).toBe(true);
+    expect(hayQueLlamarloRutina([bote("casa", { nombre: "Piso" })])).toBe(false);
+    expect(hayQueLlamarloRutina([bote("casa", { nombre: "Casa" }), bote("r", { nombre: "Rutina" })])).toBe(false);
+    expect(hayQueLlamarloRutina([bote("viaje")])).toBe(false);
+  });
+
+  it("el último que apuntó cada una, en cualquier bote (sin pagos ni fijos)", () => {
+    const r = (x: Partial<Gasto> & { por: string; actualizado: string }) => ({ ...g(x), ...x });
+    const lista = [
+      { bote: bote("casa"), gastos: [r({ id: "1", concepto: "Súper", por: "p1", actualizado: "2026-12-10T10:00:00Z" }),
+        r({ id: "2", concepto: "Luz", fijo: "f", por: "p1", actualizado: "2026-12-17T10:00:00Z" })] },
+      { bote: bote("viaje"), gastos: [r({ id: "3", concepto: "Hotel", por: "p1", actualizado: "2026-12-15T10:00:00Z" }),
+        r({ id: "4", tipo: "transferencia", concepto: "Pago", por: "p2", actualizado: "2026-12-18T10:00:00Z", reparto: { modo: "iguales", entre: { p1: 1 } } }),
+        r({ id: "5", concepto: "Cena", por: "p2", actualizado: "2026-12-12T10:00:00Z" })] },
+    ];
+    expect(ultimoGastoDe(lista, "p1")).toMatchObject({ bote: { id: "viaje" }, gasto: { concepto: "Hotel" } });
+    expect(ultimoGastoDe(lista, "p2")).toMatchObject({ gasto: { concepto: "Cena" } });
+    expect(ultimoGastoDe(lista, "p3")).toBeNull();
   });
 });

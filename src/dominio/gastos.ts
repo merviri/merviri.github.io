@@ -242,6 +242,44 @@ export function boteParaSaldar(botes: Bote[], s: SaldoComun, casa = ID_CASA): st
   return candidatos[0]?.bote ?? botes.find((b) => b.moneda === s.moneda && esDeLasDos(b))?.id ?? null;
 }
 
+// ---------------------------------------------------------------------------
+// Bote por defecto y último gasto de cada una
+// ---------------------------------------------------------------------------
+
+/** Nombre del bote del día a día (el de id `casa`). */
+export const NOMBRE_RUTINA = "Rutina";
+
+const normal = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+
+/** Dónde se apunta un gasto si no se elige otra cosa: el bote «Rutina» y, si no hay, el del día a día. */
+export function botePorDefecto<B extends Bote>(botes: B[]): B | null {
+  const activos = botes.filter((b) => !b.archivado);
+  return activos.find((b) => normal(b.nombre) === normal(NOMBRE_RUTINA)) ?? activos.find((b) => b.id === ID_CASA) ?? activos[0] ?? null;
+}
+
+/** El bote del día a día se llamaba «Casa»: se renombra a «Rutina» si nadie le ha cambiado el nombre y no hay ya otro «Rutina». */
+export function hayQueLlamarloRutina(botes: Bote[]): boolean {
+  const casa = botes.find((b) => b.id === ID_CASA);
+  return !!casa && casa.nombre === "Casa" && !botes.some((b) => b.id !== ID_CASA && normal(b.nombre) === normal(NOMBRE_RUTINA));
+}
+
+/**
+ * El último gasto que apuntó una persona, en cualquier bote. No cuentan los
+ * pagos entre vosotras ni los gastos fijos (esos se apuntan solos).
+ */
+export function ultimoGastoDe<G extends Gasto & { por?: string; actualizado: string }, B extends Bote>(
+  lista: { bote: B; gastos: G[] }[], persona: string,
+): { bote: B; gasto: G } | null {
+  let mejor: { bote: B; gasto: G } | null = null;
+  for (const { bote, gastos } of lista) {
+    for (const g of gastos) {
+      if (g.tipo !== "gasto" || g.fijo || g.por !== persona) continue;
+      if (!mejor || g.actualizado > mejor.gasto.actualizado) mejor = { bote, gasto: g };
+    }
+  }
+  return mejor;
+}
+
 /** Total por categoría (solo gastos, no transferencias) y por quién pagó. */
 export function resumen(gastos: Gasto[]) {
   const porCategoria = new Map<CategoriaGasto, number>();

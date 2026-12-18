@@ -1,6 +1,6 @@
 import type { Merviri } from "../../app/app";
 import { avisarGasto } from "../../app/eventos";
-import { fechaCorta, hoy } from "../../dominio/fechas";
+import { fechaCorta, haceCuanto, hoy } from "../../dominio/fechas";
 import {
   boteParaSaldar,
   CATEGORIAS_GASTO,
@@ -9,13 +9,17 @@ import {
   emojiGasto,
   esDeLasDos,
   exportarCsv,
+  botePorDefecto,
+  hayQueLlamarloRutina,
   ID_CASA,
   leerImporte,
+  NOMBRE_RUTINA,
   MONEDAS,
   partes,
   participantes,
   problemaGasto,
   resumen,
+  ultimoGastoDe,
   RUTA_BOTES,
   RUTA_FIJOS,
   rutaGastos,
@@ -60,10 +64,72 @@ function gente(app: Merviri, b: Bote): Participante[] {
 
 const nombreDe = (lista: Participante[], id: string) => lista.find((p) => p.id === id)?.nombre ?? "?";
 
-/** El bote «Casa» existe siempre. */
+/**
+ * El bote del día a día (id `casa`) existe siempre y se llama «Rutina».
+ * Si aún tiene el nombre de antes («Casa») y no hay otro «Rutina», se renombra.
+ */
 export async function asegurarCasa(app: Merviri) {
-  if (app.uno<Bote>(RUTA_BOTES, ID_CASA)) return;
-  await app.guardar<Bote>(RUTA_BOTES, { id: ID_CASA, nombre: "Casa", emoji: "🏠", moneda: "EUR", amigos: [], archivado: false });
+  const casa = app.uno<Bote>(RUTA_BOTES, ID_CASA);
+  if (!casa) {
+    await app.guardar<Bote>(RUTA_BOTES, { id: ID_CASA, nombre: NOMBRE_RUTINA, emoji: "🏠", moneda: "EUR", amigos: [], archivado: false });
+    return;
+  }
+  if (hayQueLlamarloRutina(botes(app))) {
+    await app.guardar<Bote>(RUTA_BOTES, { id: casa.id, nombre: NOMBRE_RUTINA, emoji: casa.emoji, moneda: casa.moneda, amigos: casa.amigos, archivado: casa.archivado });
+  }
+}
+
+/** Los botes activos, el de por defecto primero. */
+function botesParaApuntar(app: Merviri): Registro<Bote>[] {
+  const activos = botes(app).filter((b) => !b.archivado);
+  const defecto = botePorDefecto(activos);
+  return activos.sort((a, b) => (a.id === defecto?.id ? -1 : b.id === defecto?.id ? 1 : a.nombre.localeCompare(b.nombre, "es")));
+}
+
+/** «+ Gasto» desde la lista: se elige el bote dentro del formulario (por defecto, «Rutina»). */
+export async function nuevoGasto(app: Merviri) {
+  let lista = botesParaApuntar(app);
+  if (!lista.length) {
+    await asegurarCasa(app);
+    lista = botesParaApuntar(app);
+  }
+  if (lista[0]) await editarGasto(app, lista[0], null, lista);
+}
+
+// ---------------------------------------------------------------------------
+// Lo último que apuntó cada una
+// ---------------------------------------------------------------------------
+
+function ultimosGastos(app: Merviri) {
+  const lista = botes(app).map((b) => ({ bote: b, gastos: app.lista<Gasto>(rutaGastos(b.id)) }));
+  const pareja = app.pareja();
+  return (["p1", "p2"] as const).map((p) => ({ nombre: pareja.personas[p].nombre, u: ultimoGastoDe(lista, p) }));
+}
+
+const textoUltimo = (u: ReturnType<typeof ultimosGastos>[number]["u"]) => (u
+  ? `${u.gasto.concepto} · ${dinero(u.gasto.importe, u.bote.moneda)} · ${u.bote.emoji} ${u.bote.nombre} · ${haceCuanto(u.gasto.actualizado)}`
+  : "nada todavía");
+
+/** En la pantalla de Gastos: lo último que apuntó cada una (para no repetirlo ni olvidarlo). */
+function bloqueUltimos(app: Merviri): HTMLElement | null {
+  const us = ultimosGastos(app);
+  if (!us.some((x) => x.u)) return null;
+  return h("div", { class: "ultimos-gastos arriba" },
+    h("small", { class: "secundario" }, "Lo último que apuntó cada una"),
+    h("ul", {}, us.map((x) => h("li", {}, h("b", {}, `${x.nombre}: `), textoUltimo(x.u)))));
+}
+
+/** Para la portada: el balance y lo último que apuntó cada una. */
+export function tarjetaGastosInicio(app: Merviri): HTMLElement | null {
+  const saldo = saldoComun(app);
+  const us = ultimosGastos(app);
+  if (!saldo && !us.some((x) => x.u)) return null;
+  return h("a", { class: "tarjeta-enlace arriba-mas", href: "#gastos" },
+    h("span", { class: "emoji-grande", "aria-hidden": "true" }, "💶"),
+    h("span", { class: "crece" }, h("b", {}, "Gastos"),
+      saldo ? h("small", { class: "secundario" }, saldo.texto) : null,
+      us.map((x) => h("small", { class: "secundario ultimo-gasto" }, `Último de ${x.nombre}: ${textoUltimo(x.u)}`))),
+    h("span", { class: "flecha", "aria-hidden": "true" }, "›"));
 }
 
 function textoSaldo(c: number, moneda: string): string {
@@ -157,10 +223,11 @@ function tarjetaBalance(app: Merviri): HTMLElement | null {
 let casaPedida = false;
 
 export function vistaGastos(app: Merviri): HTMLElement {
-  if (!casaPedida && !app.uno<Bote>(RUTA_BOTES, ID_CASA)) {
+  if (!casaPedida) {
     casaPedida = true;
     void asegurarCasa(app);
   }
+  const defecto = botePorDefecto(botes(app));
   const lista = botes(app).sort((a, b) => (a.id === ID_CASA ? -1 : b.id === ID_CASA ? 1 : a.nombre.localeCompare(b.nombre, "es")));
   const fila = (b: Registro<Bote>) => {
     const gs = app.lista<Gasto>(rutaGastos(b.id));
@@ -178,9 +245,12 @@ export function vistaGastos(app: Merviri): HTMLElement {
   return h("section", {},
     h("div", { class: "cabecera-vista" },
       h("h1", {}, "Gastos"),
-      h("button", { type: "button", class: "boton boton-primario", onclick: () => void editarBote(app, null) }, "+ Bote")),
+      h("span", { class: "botones-cabecera" },
+        h("button", { type: "button", class: "boton", onclick: () => void editarBote(app, null) }, "+ Bote"),
+        h("button", { type: "button", class: "boton boton-primario", onclick: () => void nuevoGasto(app) }, "+ Gasto"))),
     tarjetaBalance(app),
-    h("p", { class: "secundario pequeno arriba" }, "Entre vosotras hay un único balance, sume lo que sume cada bote. Los botes sirven para ver cuánto os ha costado cada cosa: «Casa» para el día a día y uno por viaje o plan. Si vienen amigos, ese bote lleva sus propias cuentas."),
+    bloqueUltimos(app),
+    h("p", { class: "secundario pequeno arriba" }, `Entre vosotras hay un único balance, sume lo que sume cada bote. Los botes sirven para ver cuánto os ha costado cada cosa: «${defecto?.nombre ?? NOMBRE_RUTINA}» para el día a día y uno por viaje o plan. Si vienen amigos, ese bote lleva sus propias cuentas.`),
     h("ul", { class: "tarjetas-lista" }, lista.filter((b) => !b.archivado).map(fila)),
     lista.some((b) => b.archivado)
       ? h("details", { class: "hechos" }, h("summary", {}, "Archivados"), h("ul", { class: "tarjetas-lista" }, lista.filter((b) => b.archivado).map(fila)))
@@ -360,13 +430,27 @@ function controlesReparto(ps: Participante[], inicial: Gasto["reparto"] | null) 
   return { nodo, leer };
 }
 
-export async function editarGasto(app: Merviri, b: Bote, g: Registro<Gasto> | null) {
-  const ps = gente(app, b);
+/**
+ * Apuntar o editar un gasto. Con `elegir` (al apuntar desde la lista de
+ * Gastos), arriba se elige el bote; el formulario se adapta a él (quién
+ * participa y su moneda).
+ */
+export async function editarGasto(app: Merviri, inicial: Bote, g: Registro<Gasto> | null, elegir: Bote[] = []) {
+  let b = inicial;
+  let ps = gente(app, b);
   if (g?.tipo === "transferencia") {
     if (await confirmarPeligro("Borrar el pago", `¿Borrar el pago de ${dinero(g.importe, b.moneda)}?`, "Borrar")) await app.borrar(rutaGastos(b.id), g.id);
     return;
   }
-  const reparto = controlesReparto(ps, g?.reparto ?? (b.id === ID_CASA ? { modo: "iguales", entre: { p1: 1, p2: 1 } } : null));
+  const repartoDe = (x: Bote) => controlesReparto(gente(app, x), g?.reparto ?? (x.id === ID_CASA ? { modo: "iguales", entre: { p1: 1, p2: 1 } } : null));
+  let reparto = repartoDe(b);
+  const huecoReparto = h("div", {}, reparto.nodo);
+  const pagado = h("select", { name: "pagadoPor" });
+  const pintarPagado = () => {
+    const antes = pagado.value || g?.pagadoPor || app.persona;
+    pagado.replaceChildren(...ps.map((p) => h("option", { value: p.id, selected: antes === p.id }, p.nombre)));
+  };
+  pintarPagado();
   const moneda = h("select", { name: "moneda" }, MONEDAS.map((m) => h("option", { value: m, selected: (g?.original?.moneda ?? b.moneda) === m }, m)));
   const cambio = h("input", { name: "cambio", value: g?.original ? String(g.original.cambio).replace(".", ",") : "", inputmode: "decimal", class: "corto" });
   const botonCambio = h("button", { type: "button", class: "boton boton-pequeno" }, "Buscar cambio");
@@ -382,14 +466,32 @@ export async function editarGasto(app: Merviri, b: Bote, g: Registro<Gasto> | nu
   actualizarMoneda();
   let borrar = false;
 
+  // Elegir el bote (solo al apuntar uno nuevo desde la lista).
+  const selectorBote = !g && elegir.length > 1
+    ? h("select", { name: "bote", "aria-label": "Bote" }, elegir.map((x) => h("option", { value: x.id, selected: x.id === b.id }, `${x.emoji} ${x.nombre}`)))
+    : null;
+  selectorBote?.addEventListener("change", () => {
+    const nuevo = elegir.find((x) => x.id === selectorBote.value);
+    if (!nuevo) return;
+    const monedaDelBote = moneda.value === b.moneda;
+    b = nuevo;
+    ps = gente(app, b);
+    reparto = repartoDe(b);
+    huecoReparto.replaceChildren(reparto.nodo);
+    pintarPagado();
+    if (monedaDelBote) { moneda.value = b.moneda; cambio.value = ""; }
+    actualizarMoneda();
+  });
+
   await dialogoFormulario(g ? "Editar gasto" : "Nuevo gasto", [
+    selectorBote ? campo("¿En qué bote?", selectorBote, `Si no es de un viaje ni de un plan, déjalo en «${inicial.nombre}».`) : null,
     campo("Concepto", h("input", { name: "concepto", value: g?.concepto ?? "", required: true, maxlength: 80, autocomplete: "off" })),
     h("div", { class: "fila" },
       campo("Importe", h("input", { name: "importe", value: g ? ((g.original?.importe ?? g.importe) / 100).toFixed(2).replace(".", ",") : "", inputmode: "decimal", required: true, autocomplete: "off" })),
       campo("Moneda", moneda)),
     filaCambio,
-    campo("Pagó", h("select", { name: "pagadoPor" }, ps.map((p) => h("option", { value: p.id, selected: (g?.pagadoPor ?? app.persona) === p.id }, p.nombre)))),
-    reparto.nodo,
+    campo("Pagó", pagado),
+    huecoReparto,
     h("div", { class: "fila" },
       campo("Fecha", h("input", { type: "date", name: "fecha", value: g?.fecha ?? hoy(), required: true })),
       campo("Categoría", h("select", { name: "categoria" }, CATEGORIAS_GASTO.map((c) => h("option", { value: c.id, selected: (g?.categoria ?? "compra") === c.id }, `${c.emoji} ${c.nombre}`))))),
@@ -428,7 +530,7 @@ export async function editarGasto(app: Merviri, b: Bote, g: Registro<Gasto> | nu
       categoria: (texto(d, "categoria") || "otros") as CategoriaGasto, nota: texto(d, "nota").trim() || null, fijo: g?.fijo ?? null,
     };
     await guardarMovimiento(app, b, nuevo, g);
-    tostada(g ? "Guardado" : `Apuntado: ${dinero(importe, b.moneda)}`);
+    tostada(g ? "Guardado" : selectorBote ? `Apuntado en ${b.emoji} ${b.nombre}: ${dinero(importe, b.moneda)}` : `Apuntado: ${dinero(importe, b.moneda)}`);
   });
 }
 
