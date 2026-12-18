@@ -300,6 +300,44 @@ export function resumen(gastos: Gasto[]) {
   return { total, porCategoria: [...porCategoria.entries()].sort((a, b) => b[1] - a[1]), porQuien };
 }
 
+export interface ResumenGeneral {
+  moneda: string;
+  /** Lo que os ha costado a vosotras (en los botes con amigos, solo vuestra parte). */
+  total: number;
+  porCategoria: [string, number][];
+  porBote: [string, number][];
+  /** Parte de cada una. */
+  porPersona: Record<string, number>;
+}
+
+/**
+ * Resumen de un mes con todos los botes juntos (también los archivados).
+ * Cuenta lo que os toca a vosotras de cada gasto, no lo que pagaron los
+ * amigos. Uno por moneda (casi siempre, solo euros).
+ */
+export function resumenGeneral(lista: { bote: Bote; gastos: Gasto[] }[], mes: string, personas: string[] = ["p1", "p2"]): ResumenGeneral[] {
+  const m = new Map<string, { total: number; cat: Map<string, number>; bote: Map<string, number>; persona: Record<string, number> }>();
+  for (const { bote, gastos } of lista) {
+    for (const g of gastos) {
+      if (g.tipo !== "gasto" || !g.fecha.startsWith(mes)) continue;
+      const pts = partes(g);
+      const porPersona = personas.map((p) => [p, pts[p] ?? 0] as const).filter(([, c]) => c > 0);
+      const parte = porPersona.reduce((a, [, c]) => a + c, 0);
+      if (!parte) continue;
+      const r = m.get(bote.moneda) ?? { total: 0, cat: new Map(), bote: new Map(), persona: Object.fromEntries(personas.map((p) => [p, 0])) };
+      r.total += parte;
+      r.cat.set(g.categoria, (r.cat.get(g.categoria) ?? 0) + parte);
+      r.bote.set(bote.id, (r.bote.get(bote.id) ?? 0) + parte);
+      for (const [p, c] of porPersona) r.persona[p] = (r.persona[p] ?? 0) + c;
+      m.set(bote.moneda, r);
+    }
+  }
+  const orden = (x: Map<string, number>) => [...x.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return [...m.entries()]
+    .map(([moneda, r]) => ({ moneda, total: r.total, porCategoria: orden(r.cat), porBote: orden(r.bote), porPersona: r.persona }))
+    .sort((a, b) => (a.moneda === "EUR" ? -1 : b.moneda === "EUR" ? 1 : a.moneda.localeCompare(b.moneda)));
+}
+
 // ---------------------------------------------------------------------------
 // Gastos fijos
 // ---------------------------------------------------------------------------

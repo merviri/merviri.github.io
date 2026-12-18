@@ -20,6 +20,7 @@ import {
   participantes,
   problemaGasto,
   resumen,
+  resumenGeneral,
   ultimoGastoDe,
   RUTA_BOTES,
   RUTA_FIJOS,
@@ -45,6 +46,8 @@ import { propias, selectCategoriaGasto } from "./categorias";
 type Pestana = "gastos" | "resumen" | "fijos";
 let pestana: Pestana = "gastos";
 let mesResumen: string = hoy().slice(0, 7);
+/** En la lista de Gastos: los botes o el resumen del mes de todos juntos. */
+let vistaLista: "botes" | "resumen" = "botes";
 
 const MES = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
 const nombreMes = (m: string) => MES.format(new Date(`${m}-15T12:00:00Z`));
@@ -252,11 +255,16 @@ export function vistaGastos(app: Merviri): HTMLElement {
         h("button", { type: "button", class: "boton boton-primario", onclick: () => void nuevoGasto(app) }, "+ Gasto"))),
     tarjetaBalance(app),
     bloqueUltimos(app),
-    h("p", { class: "secundario pequeno arriba" }, `Entre vosotras hay un único balance, sume lo que sume cada bote. Los botes sirven para ver cuánto os ha costado cada cosa: «${defecto?.nombre ?? NOMBRE_RUTINA}» para el día a día y uno por viaje o plan. Si vienen amigos, ese bote lleva sus propias cuentas.`),
-    h("ul", { class: "tarjetas-lista" }, lista.filter((b) => !b.archivado).map(fila)),
-    lista.some((b) => b.archivado)
-      ? h("details", { class: "hechos" }, h("summary", {}, "Archivados"), h("ul", { class: "tarjetas-lista" }, lista.filter((b) => b.archivado).map(fila)))
-      : null,
+    h("div", { class: "segmentado arriba" },
+      h("button", { type: "button", role: "tab", "aria-selected": String(vistaLista === "botes"), onclick: () => { vistaLista = "botes"; app.refrescar(); } }, "Botes"),
+      h("button", { type: "button", role: "tab", "aria-selected": String(vistaLista === "resumen"), onclick: () => { vistaLista = "resumen"; app.refrescar(); } }, "Resumen")),
+    vistaLista === "resumen" ? resumenDelMes(app) : [
+      h("ul", { class: "tarjetas-lista" }, lista.filter((b) => !b.archivado).map(fila)),
+      lista.some((b) => b.archivado)
+        ? h("details", { class: "hechos" }, h("summary", {}, "Archivados"), h("ul", { class: "tarjetas-lista" }, lista.filter((b) => b.archivado).map(fila)))
+        : null,
+      h("p", { class: "secundario pequeno arriba-mas" }, `Entre vosotras hay un único balance, sume lo que sume cada bote. Los botes sirven para ver cuánto os ha costado cada cosa: «${defecto?.nombre ?? NOMBRE_RUTINA}» para el día a día y uno por viaje o plan. Si vienen amigos, ese bote lleva sus propias cuentas.`),
+    ],
   );
 }
 
@@ -356,15 +364,52 @@ function listaMovimientos(app: Merviri, b: Bote, ps: Participante[], gs: Registr
     })))));
 }
 
+const navegarMes = (app: Merviri) => h("div", { class: "navegar-fecha" },
+  h("button", { type: "button", class: "boton-icono", "aria-label": "Mes anterior", onclick: () => { mesResumen = sumarMes(mesResumen, -1); app.refrescar(); } }, "‹"),
+  h("h2", {}, nombreMes(mesResumen)),
+  h("button", { type: "button", class: "boton-icono", "aria-label": "Mes siguiente", onclick: () => { mesResumen = sumarMes(mesResumen, 1); app.refrescar(); } }, "›"));
+
+/** Barras con importes (por categoría, por bote…). */
+function barrasImportes(pares: [string, number][], moneda: string, etiqueta: (id: string) => string): HTMLElement {
+  const max = Math.max(1, ...pares.map(([, v]) => v));
+  return h("ul", { class: "barras" }, pares.map(([id, v]) => {
+    const barra = h("span", { class: "barra" });
+    barra.style.width = `${Math.max(3, (v / max) * 100)}%`;
+    return h("li", {}, h("span", { class: "etiqueta-barra" }, etiqueta(id)), h("span", { class: "pista" }, barra), h("b", {}, dinero(v, moneda)));
+  }));
+}
+
+/** Resumen del mes con todos los botes juntos (lo que os ha costado a vosotras). */
+function resumenDelMes(app: Merviri): HTMLElement {
+  const todos = botes(app);
+  const porId = new Map(todos.map((b) => [b.id, b]));
+  const rs = resumenGeneral(todos.map((b) => ({ bote: b, gastos: app.lista<Gasto>(rutaGastos(b.id)) })), mesResumen);
+  const props = propias(app);
+  const ps = app.pareja().personas;
+  return h("div", { class: "arriba" },
+    navegarMes(app),
+    rs.length
+      ? rs.map((r) => h("div", { class: "resumen-moneda" },
+        rs.length > 1 ? h("h3", { class: "titulo-seccion" }, r.moneda) : null,
+        h("p", { class: "total-mes" }, dinero(r.total, r.moneda)),
+        h("h3", { class: "titulo-seccion" }, "Por categoría"),
+        barrasImportes(r.porCategoria, r.moneda, (id) => { const c = infoCategoriaGasto(id, props); return `${c.emoji} ${c.nombre}`; }),
+        r.porBote.length > 1 ? [
+          h("h3", { class: "titulo-seccion" }, "Por bote"),
+          barrasImportes(r.porBote, r.moneda, (id) => { const b = porId.get(id); return b ? `${b.emoji} ${b.nombre}` : "Bote borrado"; }),
+        ] : null,
+        h("p", { class: "secundario arriba" }, `A cada una: ${ps.p1.nombre} ${dinero(r.porPersona.p1 ?? 0, r.moneda)} · ${ps.p2.nombre} ${dinero(r.porPersona.p2 ?? 0, r.moneda)}`)))
+      : h("p", { class: "secundario" }, "Sin gastos este mes."),
+    h("p", { class: "secundario pequeno arriba-mas" }, "Todos los botes juntos, también los archivados. En los botes con amigos cuenta solo vuestra parte, y los pagos entre vosotras no son gastos."),
+  );
+}
+
 function vistaResumen(app: Merviri, b: Bote, ps: Participante[], gs: Gasto[]): HTMLElement {
   const delMes = gs.filter((g) => g.fecha.startsWith(mesResumen));
   const r = resumen(delMes);
   const max = Math.max(1, ...r.porCategoria.map(([, v]) => v));
   return h("div", {},
-    h("div", { class: "navegar-fecha" },
-      h("button", { type: "button", class: "boton-icono", "aria-label": "Mes anterior", onclick: () => { mesResumen = sumarMes(mesResumen, -1); app.refrescar(); } }, "‹"),
-      h("h2", {}, nombreMes(mesResumen)),
-      h("button", { type: "button", class: "boton-icono", "aria-label": "Mes siguiente", onclick: () => { mesResumen = sumarMes(mesResumen, 1); app.refrescar(); } }, "›")),
+    navegarMes(app),
     h("p", { class: "total-mes" }, dinero(r.total, b.moneda)),
     r.porCategoria.length
       ? h("ul", { class: "barras" }, r.porCategoria.map(([c, v]) => {

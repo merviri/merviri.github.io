@@ -12,6 +12,7 @@ import {
   partes,
   problemaGasto,
   resumen,
+  resumenGeneral,
   saldoEntreLasDos,
   saldos,
   type Bote,
@@ -169,5 +170,29 @@ describe("bote por defecto y último gasto de cada una", () => {
     expect(ultimoGastoDe(lista, "p1")).toMatchObject({ bote: { id: "viaje" }, gasto: { concepto: "Hotel" } });
     expect(ultimoGastoDe(lista, "p2")).toMatchObject({ gasto: { concepto: "Cena" } });
     expect(ultimoGastoDe(lista, "p3")).toBeNull();
+  });
+});
+
+describe("resumen del mes con todos los botes", () => {
+  const bote = (id: string, extra: Partial<Bote> = {}): Bote => ({ id, nombre: id, emoji: "💶", moneda: "EUR", amigos: [], archivado: false, ...extra });
+
+  it("suma vuestra parte de cada bote (con amigos, solo lo vuestro), por categoría y por bote", () => {
+    const r = resumenGeneral([
+      { bote: bote("casa"), gastos: [g({ id: "1", importe: 3000, categoria: "compra", fecha: "2026-12-02" }),
+        g({ id: "2", importe: 1000, categoria: "ocio", fecha: "2026-11-30" }), // otro mes
+        g({ id: "3", tipo: "transferencia", importe: 500, fecha: "2026-12-03", reparto: { modo: "iguales", entre: { p2: 1 } } })] },
+      { bote: bote("rural", { amigos: [{ id: "a-luis", nombre: "Luis" }], archivado: true }), gastos: [
+        g({ id: "4", importe: 9000, categoria: "viajes", pagadoPor: "a-luis", fecha: "2026-12-10", reparto: { modo: "iguales", entre: { p1: 1, p2: 1, "a-luis": 1 } } }),
+        g({ id: "5", importe: 2000, categoria: "ocio", pagadoPor: "a-luis", fecha: "2026-12-11", reparto: { modo: "iguales", entre: { "a-luis": 1 } } })] },
+      { bote: bote("londres", { moneda: "GBP" }), gastos: [g({ id: "6", importe: 4000, categoria: "restaurantes", fecha: "2026-12-20" })] },
+    ], "2026-12");
+    expect(r.map((x) => x.moneda)).toEqual(["EUR", "GBP"]);
+    expect(r[0]).toEqual({
+      moneda: "EUR", total: 9000, porPersona: { p1: 4500, p2: 4500 },
+      porCategoria: [["viajes", 6000], ["compra", 3000]],
+      porBote: [["rural", 6000], ["casa", 3000]],
+    });
+    expect(r[1]!.total).toBe(4000);
+    expect(resumenGeneral([], "2026-12")).toEqual([]);
   });
 });
