@@ -4,6 +4,7 @@ import {
   archivosDe,
   baseDeArchivo,
   elegirRepo,
+  fotoIgual,
   fechaDeNombre,
   nombreDescarga,
   PREFIJO_ALBUM,
@@ -24,7 +25,7 @@ import type { RepoFotos } from "../github/fotos";
 import { ErrorRemoto } from "../github/errores";
 import type { Almacen } from "../local/almacen";
 import type { Registro } from "../sync/motor";
-import { nuevoId } from "../util/bytes";
+import { huellaBytes, nuevoId, sha256Hex } from "../util/bytes";
 import type { Merviri } from "./app";
 import { avisarFotos } from "./eventos";
 
@@ -43,7 +44,16 @@ export interface Progreso {
   sinFecha: string[];
   /** Qué está haciendo ahora (p. ej., «Comprimiendo el vídeo… 40 %»). */
   detalle: string | null;
+  /** Las que fallaron, para «Reintentar» (solo en memoria). */
+  pendientes: File[];
+  /** Nombres de las que ya estaban en el álbum (no se vuelven a subir). */
+  duplicadas: string[];
+  /** Álbum al que se estaba subiendo. */
+  album: string | null;
 }
+
+/** Lo que pasó con un archivo: subido, o ya estaba (y, si hacía falta, se añadió al álbum). */
+interface Resultado { id: string; sinFecha: boolean; duplicada?: boolean }
 
 const noEsta = (e: unknown) => e instanceof ErrorRemoto && e.status === 404;
 const UN_DIA = 24 * 3600 * 1000;
@@ -91,7 +101,7 @@ export class ServicioAlbum {
   async subir(archivos: File[], album: string | null, alAvanzar: () => void = () => {}): Promise<number> {
     if (this.progreso?.activa) throw new Error("Ya se están subiendo fotos.");
     this.cancelar = false;
-    this.progreso = { total: archivos.length, hechas: 0, fallos: [], activa: true, sinFecha: [], detalle: null };
+    this.progreso = { total: archivos.length, hechas: 0, fallos: [], activa: true, sinFecha: [], detalle: null, pendientes: [], duplicadas: [], album };
     alAvanzar();
     // Que no se apague la pantalla mientras sube.
     let bloqueo: WakeLockSentinel | null = null;
@@ -102,18 +112,21 @@ export class ServicioAlbum {
       for (const archivo of archivos) {
         if (this.cancelar) break;
         try {
-          if (esVideo(archivo)) {
-            const r = await this.subirVideo(archivo, album, (t) => { this.progreso!.detalle = t; alAvanzar(); });
-            if (r.sinFecha) this.progreso.sinFecha.push(r.id);
-          } else {
-            const r = await this.subirUna(archivo, album);
-            if (r.sinFecha) this.progreso.sinFecha.push(r.id);
-            hechas.set(r.id, archivo);
-          }
+          const r = esVideo(archivo)
+            ? await this.subirVideo(archivo, album, (t) => { this.progreso!.detalle = t; alAvanzar(); })
+            : await this.subirUna(archivo, album);
           this.progreso.detalle = null;
-          subidas++;
+          if (r.duplicada) {
+            this.progreso.duplicadas.push(archivo.name);
+          } else {
+            if (r.sinFecha) this.progreso.sinFecha.push(r.id);
+            if (!esVideo(archivo)) hechas.set(r.id, archivo);
+            subidas++;
+          }
         } catch (e) {
+          this.progreso.detalle = null;
           this.progreso.fallos.push(`${archivo.name}: ${(e as Error).message}`);
+          this.progreso.pendientes.push(archivo);
         }
         this.progreso.hechas++;
         alAvanzar();
@@ -142,11 +155,17 @@ export class ServicioAlbum {
    * Un vídeo: se comprime en el móvil, se saca su portada y se sube cifrado en
    * trozos. Al terminar se comprueba que estén todos los trozos.
    */
-  private async subirVideo(archivo: File, album: string | null, detalle: (t: string) => void): Promise<{ id: string; sinFecha: boolean }> {
+  private async subirVideo(archivo: File, album: string | null, detalle: (t: string) => void): Promise<Resultado> {
+    // Un vídeo no se lee entero para la huella: basta el nombre y el tamaño.
+    const huella = await sha256Hex(`video:${archivo.name}:${archivo.size}`);
+    const antes = fotoIgual(this.fotos(), { huella, nombre: archivo.name });
+    if (antes) return this.yaEstaba(antes, album);
     detalle("Preparando el vídeo…");
     const v = await prepararVideo(archivo, detalle);
     const deNombre = v.grabado ? null : fechaDeNombre(archivo.name, hoy());
     const cuando = v.grabado ? ServicioAlbum.fechaHora(v.grabado) : deNombre ?? ServicioAlbum.fechaHora(new Date(archivo.lastModified || Date.now()));
+    const igual = fotoIgual(this.fotos(), { huella, nombre: archivo.name, fecha: cuando.fecha, hora: cuando.hora ?? null });
+    if (igual) return this.yaEstaba(igual, album);
     const sinFecha = !v.grabado && !deNombre && cuando.fecha === hoy();
     const partes = trocear(v.datos);
     const mini = v.mini ? new Uint8Array(await v.mini.arrayBuffer()) : null;
@@ -160,7 +179,7 @@ export class ServicioAlbum {
     const foto: Foto = {
       id, repo, base, fecha: cuando.fecha, hora: cuando.hora ?? null, nombre: archivo.name.slice(0, 120), tipo: v.tipo,
       ancho: v.ancho, alto: v.alto, bytes, sinVista: false, albumes: album ? [album] : [], favorita: false, papelera: null,
-      video: { duracion: Math.round(v.duracion * 10) / 10, partes: partes.length },
+      video: { duracion: Math.round(v.duracion * 10) / 10, partes: partes.length }, huella,
     };
     // Sin portada se sube una imagen vacía, para que el vídeo tenga sus ficheros completos.
     const vacia = new Uint8Array(0);
@@ -179,7 +198,13 @@ export class ServicioAlbum {
     return { id, sinFecha };
   }
 
-  private async subirUna(archivo: File, album: string | null): Promise<{ id: string; sinFecha: boolean }> {
+  /** Ya estaba en el álbum: no se sube otra vez; si se subía a un álbum en el que no está, se añade. */
+  private async yaEstaba(f: Registro<Foto>, album: string | null): Promise<Resultado> {
+    if (album && !f.albumes.includes(album)) await this.app.guardar<Foto>(rutaFotos(f.fecha), { ...f, albumes: [...f.albumes, album] });
+    return { id: f.id, sinFecha: false, duplicada: true };
+  }
+
+  private async subirUna(archivo: File, album: string | null): Promise<Resultado> {
     if (!archivo.type.startsWith("image/") && !/\.(heic|heif|jpe?g|png|webp)$/i.test(archivo.name)) throw new Error("No es una foto.");
     const original = new Uint8Array(await archivo.arrayBuffer());
     // La fecha: la de la cámara (EXIF); si no, la del nombre (WhatsApp, capturas…);
@@ -190,6 +215,9 @@ export class ServicioAlbum {
     const fecha = exif?.fecha ?? deNombre?.fecha ?? hoy(ahora);
     const hora = exif?.hora ?? (deNombre ? deNombre.hora : new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ahora));
     const sinFecha = !exif && !deNombre && fecha === hoy();
+    const huella = await huellaBytes(original);
+    const igual = fotoIgual(this.fotos(), { huella, nombre: archivo.name, fecha, hora: hora ?? null });
+    if (igual) return this.yaEstaba(igual, album);
     let mini: Uint8Array<ArrayBuffer> | null = null;
     let vista: Uint8Array<ArrayBuffer> | null = null;
     let ancho: number | null = null;
@@ -211,7 +239,7 @@ export class ServicioAlbum {
     const r = this.repo(repo);
     const foto: Foto = {
       id, repo, base, fecha, hora, nombre: archivo.name.slice(0, 120), tipo: archivo.type || "image/jpeg", ancho, alto, bytes,
-      sinVista: !mini, albumes: album ? [album] : [], favorita: false, papelera: null,
+      sinVista: !mini, albumes: album ? [album] : [], favorita: false, papelera: null, huella,
     };
     if (mini && vista) {
       await r.subir(rutaArchivo(foto, "mini"), await cerrarBinario(this.clave, rutaArchivo(foto, "mini"), mini));

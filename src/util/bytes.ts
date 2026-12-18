@@ -45,5 +45,10 @@ export async function sha256Hex(texto: string): Promise<string> {
   return aHex(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(texto))));
 }
 
+/** Huella (SHA-256 en hexadecimal) de unos bytes: para reconocer el mismo archivo. */
+export async function huellaBytes(datos: Uint8Array<ArrayBuffer>): Promise<string> {
+  return aHex(new Uint8Array(await crypto.subtle.digest("SHA-256", datos)));
+}
+
 /** Identificador aleatorio corto (para registros, dispositivos, operaciones). */
 export const nuevoId = (): string => aBase64Url(aleatorios(12));

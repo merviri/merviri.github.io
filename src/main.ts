@@ -20,6 +20,7 @@ import { vistaAlbum, vistaFoto } from "./ui/vistas/album";
 import { vistaCompartido } from "./ui/vistas/compartido";
 import { vistaMapa } from "./ui/vistas/mapa";
 import { vistaCategorias } from "./ui/vistas/categorias";
+import { vistaNovedades } from "./ui/vistas/novedades";
 import { vistaMas } from "./ui/vistas/mas";
 import { actualizarFestivosLocales } from "./servicios/festivos";
 import { pendientesNosotras, vistaCapsulas, vistaDecidir, vistaDeseos, vistaFicha, vistaNosotras, vistaNuestroAnio, vistaPreguntas, vistaVotacion } from "./ui/vistas/juntas";
@@ -81,6 +82,7 @@ const VISTAS: Record<string, (a: Merviri, param: string) => HTMLElement> = {
   compartido: (a) => vistaCompartido(a),
   mapa: (a, p) => vistaMapa(a, p),
   categorias: (a) => vistaCategorias(a),
+  novedades: (a) => vistaNovedades(a),
   nosotras: (a) => vistaNosotras(a),
   pregunta: (a) => vistaPreguntas(a),
   decidir: (a) => vistaDecidir(a),
@@ -109,7 +111,7 @@ const VISTAS: Record<string, (a: Merviri, param: string) => HTMLElement> = {
 };
 /** Pestaña de la barra inferior a la que pertenece cada ruta. */
 const PESTANA: Record<string, string> = {
-  lista: "listas", plan: "planes", gastos: "mas", bote: "mas", menu: "mas", recetas: "mas", receta: "mas", album: "mas", foto: "mas", mapa: "mas", categorias: "mas", nosotras: "mas", pregunta: "mas", decidir: "mas", votacion: "mas", capsulas: "mas", ficha: "mas", deseos: "mas", "nuestro-ano": "mas", descubrir: "planes", "que-hacemos": "planes", notas: "mas", nota: "mas", dibujos: "mas", dibujar: "mas", dibujo: "mas", ajustes: "mas", "vincular-otro": "mas", token: "mas",
+  lista: "listas", plan: "planes", gastos: "mas", bote: "mas", menu: "mas", recetas: "mas", receta: "mas", album: "mas", foto: "mas", mapa: "mas", categorias: "mas", novedades: "mas", nosotras: "mas", pregunta: "mas", decidir: "mas", votacion: "mas", capsulas: "mas", ficha: "mas", deseos: "mas", "nuestro-ano": "mas", descubrir: "planes", "que-hacemos": "planes", notas: "mas", nota: "mas", dibujos: "mas", dibujar: "mas", dibujo: "mas", ajustes: "mas", "vincular-otro": "mas", token: "mas",
 };
 
 function ruta(): { nombre: string; param: string } {

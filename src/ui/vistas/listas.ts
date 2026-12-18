@@ -2,6 +2,7 @@ import type { Merviri } from "../../app/app";
 import { haceCuanto } from "../../dominio/fechas";
 import {
   EMOJIS_LISTA,
+  moverEnOrden,
   ordenarElementos,
   PLANTILLAS,
   problemaElemento,
@@ -25,18 +26,39 @@ export function listasOrdenadas(app: Merviri): Registro<Lista>[] {
   return app.lista<Lista>(RUTA_LISTAS).sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es"));
 }
 
+/** En la pantalla de listas: modo «Ordenar» (con ↑ ↓ en cada lista). */
+let ordenando = false;
+
+async function moverLista(app: Merviri, listas: Registro<Lista>[], id: string, paso: -1 | 1) {
+  for (const c of moverEnOrden(listas, id, paso)) {
+    const l = listas.find((x) => x.id === c.id)!;
+    await app.guardar<Lista>(RUTA_LISTAS, { id: l.id, nombre: l.nombre, emoji: l.emoji, orden: c.orden });
+  }
+}
+
 /** Pantalla con todas las listas. */
 export function vistaListas(app: Merviri): HTMLElement {
   const listas = listasOrdenadas(app);
+  if (listas.length < 2) ordenando = false;
   const existentes = new Set(listas.map((l) => l.nombre.toLowerCase()));
   const sugerencias = PLANTILLAS.filter((p) => !existentes.has(p.nombre.toLowerCase()));
 
   return h("section", {},
     h("div", { class: "cabecera-vista" },
       h("h1", {}, "Listas"),
-      h("button", { type: "button", class: "boton boton-primario", onclick: () => void nuevaLista(app) }, "+ Nueva"),
+      h("div", { class: "botones-cabecera" },
+        listas.length > 1
+          ? h("button", { type: "button", class: `boton${ordenando ? " boton-primario" : ""}`, "aria-pressed": String(ordenando), onclick: () => { ordenando = !ordenando; app.refrescar(); } }, ordenando ? "Hecho" : "Ordenar")
+          : null,
+        ordenando ? null : h("button", { type: "button", class: "boton boton-primario", onclick: () => void nuevaLista(app) }, "+ Nueva")),
     ),
-    listas.length
+    ordenando
+      ? h("ul", { class: "tarjetas-lista ordenando" }, listas.map((l, i) => h("li", {}, h("div", { class: "tarjeta-enlace" },
+        h("span", { class: "emoji-grande", "aria-hidden": "true" }, l.emoji),
+        h("span", { class: "crece" }, h("b", {}, l.nombre)),
+        h("button", { type: "button", class: "boton-icono", "aria-label": `Subir «${l.nombre}»`, disabled: i === 0, onclick: () => void moverLista(app, listas, l.id, -1) }, "↑"),
+        h("button", { type: "button", class: "boton-icono", "aria-label": `Bajar «${l.nombre}»`, disabled: i === listas.length - 1, onclick: () => void moverLista(app, listas, l.id, 1) }, "↓")))))
+      : listas.length
       ? h("ul", { class: "tarjetas-lista" }, listas.map((l) => {
         const n = pendientesDe(app, l);
         return h("li", {}, h("a", { class: "tarjeta-enlace", href: `#lista/${l.id}` },
@@ -45,7 +67,7 @@ export function vistaListas(app: Merviri): HTMLElement {
           h("span", { class: "flecha", "aria-hidden": "true" }, "›")));
       }))
       : h("p", { class: "secundario" }, "Todavía no hay listas. Empezad con alguna de estas:"),
-    sugerencias.length
+    sugerencias.length && !ordenando
       ? h("div", { class: "fichas" }, sugerencias.map((p) => h("button", {
         type: "button", class: "ficha",
         onclick: async () => {

@@ -38,6 +38,8 @@ export interface Foto {
   papelera: string | null;
   /** El original se perdió (solo queda la vista de 1600 px). */
   sinOriginal?: boolean;
+  /** Huella (SHA-256) del archivo original, para avisar si se sube otra vez. Las antiguas no la tienen. */
+  huella?: string;
   /**
    * Si es un vídeo: duración (s) y en cuántos trozos está el vídeo
    * (`<base>.orig.0`, `.orig.1`…). La miniatura y la vista son su portada.
@@ -46,6 +48,19 @@ export interface Foto {
 }
 
 export const rutaParte = (f: Pick<Foto, "base">, i: number) => `${f.base}.orig.${i}`;
+
+/**
+ * ¿Ya está en el álbum? Por la huella del archivo; y, con las subidas antes
+ * de guardar huellas, por el mismo nombre de archivo con la misma fecha y hora.
+ * Las de la papelera no cuentan.
+ */
+export function fotoIgual<F extends Pick<Foto, "huella" | "nombre" | "fecha" | "hora" | "papelera">>(
+  fotos: F[], c: { huella: string; nombre: string; fecha?: string; hora?: string | null },
+): F | undefined {
+  return fotos.find((f) => !f.papelera && (f.huella
+    ? f.huella === c.huella
+    : c.fecha !== undefined && f.nombre === c.nombre.slice(0, 120) && f.fecha === c.fecha && (f.hora ?? null) === (c.hora ?? null)));
+}
 
 /** Ficheros que tiene que haber en el repositorio para una foto (o un vídeo). */
 export function archivosDe(f: Pick<Foto, "base" | "sinVista" | "video">): string[] {

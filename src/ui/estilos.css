@@ -729,3 +729,13 @@ a.ficha { text-decoration: none; color: inherit; }
   padding: 0.35rem 0.8rem; font: inherit; font-weight: 700; cursor: pointer; }
 .ficha-emoji { font-size: 1.15rem; padding: 0.15rem 0.45rem; }
 .entrada-emoji { font-size: 1.3rem; text-align: center; max-width: 5rem; }
+
+/* Novedades (arriba en la portada tras una actualización, y en Ajustes) */
+.novedades { margin-bottom: 1rem; }
+.novedades h3 { font-size: 1rem; margin: 0.7rem 0 0.2rem; }
+.novedad ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+.novedad li { margin: 0.25rem 0; }
+section > .novedad + .novedad { margin-top: 1.2rem; }
+
+/* Listas: modo «Ordenar» */
+.tarjetas-lista.ordenando .boton-icono:disabled { opacity: 0.3; }

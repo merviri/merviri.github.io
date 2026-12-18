@@ -14,6 +14,7 @@ import { platoDeHoy } from "./menu";
 import { haceUnAnio, tiraDeFotos } from "./album";
 import { listasOrdenadas } from "./listas";
 import { tarjetaCapsulas, tarjetaCumple, tarjetaPregunta } from "./juntas";
+import { tarjetaNovedades } from "./novedades";
 import { filaTarea, marcarHecha } from "./tareas";
 
 
@@ -41,6 +42,7 @@ export function vistaInicio(app: Merviri): HTMLElement {
     .slice(0, 4);
 
   return h("section", {},
+    tarjetaNovedades(app),
     h("div", { class: "saludo" },
       h("h1", {}, "Hola, ", h("span", { class: `t-${yo.color}` }, yo.nombre), " ✨"),
       h("p", { class: "secundario" }, `${DIA_SEMANA.format(new Date())}, ${fechaLarga(hoyF)}`),

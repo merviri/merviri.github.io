@@ -270,17 +270,20 @@ export function hayQueLlamarloRutina(botes: Bote[]): boolean {
 }
 
 /**
- * El último gasto que apuntó una persona, en cualquier bote. No cuentan los
- * pagos entre vosotras ni los gastos fijos (esos se apuntan solos).
+ * El último pago de una persona: lo pagó ella (lo apuntara quien lo
+ * apuntara), el de fecha más reciente, en cualquier bote. Sirve para saber
+ * hasta dónde lleváis apuntado lo de cada una. No cuentan los gastos fijos
+ * (se apuntan solos) ni los pagos entre vosotras.
  */
-export function ultimoGastoDe<G extends Gasto & { por?: string; actualizado: string }, B extends Bote>(
+export function ultimoPagoDe<G extends Gasto & { por?: string; actualizado: string }, B extends Bote>(
   lista: { bote: B; gastos: G[] }[], persona: string,
 ): { bote: B; gasto: G } | null {
   let mejor: { bote: B; gasto: G } | null = null;
   for (const { bote, gastos } of lista) {
     for (const g of gastos) {
-      if (g.tipo !== "gasto" || g.fijo || g.por !== persona) continue;
-      if (!mejor || g.actualizado > mejor.gasto.actualizado) mejor = { bote, gasto: g };
+      if (g.tipo !== "gasto" || g.fijo || g.pagadoPor !== persona) continue;
+      const clave = `${g.fecha} ${g.actualizado}`;
+      if (!mejor || clave > `${mejor.gasto.fecha} ${mejor.gasto.actualizado}`) mejor = { bote, gasto: g };
     }
   }
   return mejor;

@@ -53,6 +53,19 @@ export function problemaElemento(texto: string): string | null {
   return null;
 }
 
+/**
+ * Mover un elemento de una lista ordenada (−1 = arriba, +1 = abajo). Devuelve
+ * los «orden» nuevos solo de lo que cambia (se renumeran de 10 en 10).
+ */
+export function moverEnOrden<T extends { id: string; orden: number }>(lista: T[], id: string, paso: -1 | 1): { id: string; orden: number }[] {
+  const i = lista.findIndex((x) => x.id === id);
+  const j = i + paso;
+  if (i < 0 || j < 0 || j >= lista.length) return [];
+  const nueva = [...lista];
+  [nueva[i], nueva[j]] = [nueva[j]!, nueva[i]!];
+  return nueva.map((x, k) => ({ id: x.id, orden: (k + 1) * 10 })).filter((c) => lista.find((x) => x.id === c.id)!.orden !== c.orden);
+}
+
 /** Pendientes en su orden; hechos, el último marcado primero. */
 export function ordenarElementos<T extends Elemento>(els: T[]): { pendientes: T[]; hechos: T[] } {
   const pendientes = els.filter((e) => !e.hecho).sort((a, b) => a.orden - b.orden || a.texto.localeCompare(b.texto, "es"));

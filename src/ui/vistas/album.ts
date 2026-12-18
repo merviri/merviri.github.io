@@ -138,7 +138,13 @@ export async function subirArchivos(app: Merviri, archivos: File[], album: strin
   const n = await app.album.subir(archivos, album, () => app.refrescar());
   const fallos = app.album.progreso?.fallos ?? [];
   const sinFecha = new Set(app.album.progreso?.sinFecha ?? []);
-  if (fallos.length) tostada(`Subidas ${n}; ${fallos.length} no se pudieron subir.`, "error");
+  const repetidas = app.album.progreso?.duplicadas.length ?? 0;
+  const yaEstaban = repetidas === 1 ? "1 ya estaba en el álbum" : `${repetidas} ya estaban en el álbum`;
+  if (fallos.length) {
+    const no = fallos.length === 1 ? "1 no se pudo subir" : `${fallos.length} no se pudieron subir`;
+    tostada(`${n ? `${n === 1 ? "1 subida" : `${n} subidas`}; ` : ""}${no}${repetidas ? ` y ${yaEstaban}` : ""}. Con «Reintentar» se ${fallos.length === 1 ? "sube solo esa" : "suben solo esas"}.`, "error");
+  }
+  else if (repetidas) tostada(n ? `${n === 1 ? "1 subida" : `${n} subidas`}; ${yaEstaban} y no se ha repetido.` : `${repetidas === 1 ? "Ya estaba" : "Ya estaban todas"} en el álbum: no se ha subido nada otra vez.`, "info");
   else if (archivos.some((a) => a.type.startsWith("video/")) && !sinFecha.size) {
     tostada(n === 1 ? "Subido ✨ (los vídeos ocupan mucho: mejor cortitos 😉)" : `${n} subidos ✨`);
   } else if (sinFecha.size) {
@@ -278,16 +284,22 @@ function botonSubir(app: Merviri, album: string | null, textoBoton = "＋ Subir"
 
 function tarjetaProgreso(app: Merviri): HTMLElement | null {
   const p = app.album?.progreso;
-  if (!p || (!p.activa && !p.fallos.length)) return null;
+  if (!p || (!p.activa && !p.fallos.length && !p.duplicadas.length)) return null;
   const barra = h("span", { class: "barra" });
   barra.style.width = `${Math.round((p.hechas / Math.max(1, p.total)) * 100)}%`;
+  const subidas = p.hechas - p.fallos.length - p.duplicadas.length;
   return h("div", { class: "tarjeta tarjeta-rosa" },
-    h("p", {}, h("b", {}, p.activa ? `Subiendo: ${p.hechas} de ${p.total}…` : `Subida terminada: ${p.hechas - p.fallos.length} de ${p.total}`)),
+    h("p", {}, h("b", {}, p.activa ? `Subiendo: ${p.hechas} de ${p.total}…` : `Subida terminada: ${subidas} de ${p.total}`)),
     h("span", { class: "pista" }, barra),
     p.activa && p.detalle ? h("p", { class: "pequeno arriba" }, p.detalle) : null,
     p.activa ? h("p", { class: "pequeno arriba" }, "Deja Merviri abierta hasta que termine (cada foto se cifra antes de subirla; los vídeos, además, se comprimen).") : null,
-    p.fallos.length ? h("details", { class: "arriba" }, h("summary", {}, `${p.fallos.length} con problemas`), h("ul", {}, p.fallos.map((x) => h("li", { class: "pequeno" }, x)))) : null,
+    p.duplicadas.length ? h("details", { class: "arriba" }, h("summary", {}, `${p.duplicadas.length} ya estaba${p.duplicadas.length === 1 ? "" : "n"} en el álbum (no se ${p.duplicadas.length === 1 ? "ha" : "han"} repetido)`), h("ul", {}, p.duplicadas.map((x) => h("li", { class: "pequeno" }, x)))) : null,
+    p.fallos.length ? h("details", { class: "arriba" }, h("summary", {}, `${p.fallos.length} no se ${p.fallos.length === 1 ? "pudo" : "pudieron"} subir`), h("ul", {}, p.fallos.map((x) => h("li", { class: "pequeno" }, x)))) : null,
     p.activa ? h("button", { type: "button", class: "boton boton-pequeno arriba", onclick: () => { app.album!.cancelar = true; } }, "Parar") : null,
+    !p.activa ? h("div", { class: "botones arriba" },
+      p.pendientes.length ? h("button", { type: "button", class: "boton boton-primario boton-pequeno", onclick: () => void subirArchivos(app, [...p.pendientes], p.album) },
+        p.pendientes.length === 1 ? "Reintentar la que falló" : `Reintentar las ${p.pendientes.length} que fallaron`) : null,
+      h("button", { type: "button", class: "boton boton-pequeno", onclick: () => { app.album!.progreso = null; app.refrescar(); } }, "Cerrar")) : null,
   );
 }
 

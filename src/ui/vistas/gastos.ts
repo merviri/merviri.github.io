@@ -1,6 +1,6 @@
 import type { Merviri } from "../../app/app";
 import { avisarGasto } from "../../app/eventos";
-import { fechaCorta, haceCuanto, hoy } from "../../dominio/fechas";
+import { fechaCorta, hoy } from "../../dominio/fechas";
 import {
   boteParaSaldar,
   CATEGORIAS_GASTO,
@@ -21,7 +21,7 @@ import {
   problemaGasto,
   resumen,
   resumenGeneral,
-  ultimoGastoDe,
+  ultimoPagoDe,
   RUTA_BOTES,
   RUTA_FIJOS,
   rutaGastos,
@@ -102,38 +102,44 @@ export async function nuevoGasto(app: Merviri) {
 }
 
 // ---------------------------------------------------------------------------
-// Lo último que apuntó cada una
+// El último pago de cada una
 // ---------------------------------------------------------------------------
 
-function ultimosGastos(app: Merviri) {
-  const lista = botes(app).map((b) => ({ bote: b, gastos: app.lista<Gasto>(rutaGastos(b.id)) }));
+/** El último pago de cada una (lo pagó ella, lo apuntara quien lo apuntara). */
+function ultimosPagos(app: Merviri) {
+  const lista = botes(app).map((b) => ({ bote: b, gastos: app.lista<Registro<Gasto>>(rutaGastos(b.id)) }));
   const pareja = app.pareja();
-  return (["p1", "p2"] as const).map((p) => ({ nombre: pareja.personas[p].nombre, u: ultimoGastoDe(lista, p) }));
+  return (["p1", "p2"] as const).map((p) => ({ persona: p, nombre: pareja.personas[p].nombre, u: ultimoPagoDe(lista, p) }));
 }
 
-const textoUltimo = (u: ReturnType<typeof ultimosGastos>[number]["u"]) => (u
-  ? `${u.gasto.concepto} · ${dinero(u.gasto.importe, u.bote.moneda)} · ${u.bote.emoji} ${u.bote.nombre} · ${haceCuanto(u.gasto.actualizado)}`
-  : "nada todavía");
+function textoUltimo(app: Merviri, x: ReturnType<typeof ultimosPagos>[number]): string {
+  const u = x.u;
+  if (!u) return "nada todavía";
+  const cuando = u.gasto.fecha === hoy() ? "hoy" : fechaCorta(u.gasto.fecha);
+  const otra = u.gasto.por && u.gasto.por !== x.persona && (u.gasto.por === "p1" || u.gasto.por === "p2")
+    ? ` (lo apuntó ${app.pareja().personas[u.gasto.por].nombre})` : "";
+  return `${u.gasto.concepto} · ${dinero(u.gasto.importe, u.bote.moneda)} · ${u.bote.emoji} ${u.bote.nombre} · ${cuando}${otra}`;
+}
 
-/** En la pantalla de Gastos: lo último que apuntó cada una (para no repetirlo ni olvidarlo). */
+/** En la pantalla de Gastos: el último pago de cada una (para saber hasta dónde lleváis apuntado). */
 function bloqueUltimos(app: Merviri): HTMLElement | null {
-  const us = ultimosGastos(app);
+  const us = ultimosPagos(app);
   if (!us.some((x) => x.u)) return null;
   return h("div", { class: "ultimos-gastos arriba" },
-    h("small", { class: "secundario" }, "Lo último que apuntó cada una"),
-    h("ul", {}, us.map((x) => h("li", {}, h("b", {}, `${x.nombre}: `), textoUltimo(x.u)))));
+    h("small", { class: "secundario" }, "Último pago de cada una"),
+    h("ul", {}, us.map((x) => h("li", {}, h("b", {}, `${x.nombre}: `), textoUltimo(app, x)))));
 }
 
-/** Para la portada: el balance y lo último que apuntó cada una. */
+/** Para la portada: el balance y el último pago de cada una. */
 export function tarjetaGastosInicio(app: Merviri): HTMLElement | null {
   const saldo = saldoComun(app);
-  const us = ultimosGastos(app);
+  const us = ultimosPagos(app);
   if (!saldo && !us.some((x) => x.u)) return null;
   return h("a", { class: "tarjeta-enlace arriba-mas", href: "#gastos" },
     h("span", { class: "emoji-grande", "aria-hidden": "true" }, "💶"),
     h("span", { class: "crece" }, h("b", {}, "Gastos"),
       saldo ? h("small", { class: "secundario" }, saldo.texto) : null,
-      us.map((x) => h("small", { class: "secundario ultimo-gasto" }, `Último de ${x.nombre}: ${textoUltimo(x.u)}`))),
+      us.map((x) => h("small", { class: "secundario ultimo-gasto" }, `Último pago de ${x.nombre}: ${textoUltimo(app, x)}`))),
     h("span", { class: "flecha", "aria-hidden": "true" }, "›"));
 }
 
