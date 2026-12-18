@@ -3,7 +3,7 @@ import { avisarEvento } from "../../app/eventos";
 import {
   AVISOS_EVENTO,
   CATEGORIAS,
-  emojiCategoria,
+  infoCategoriaEvento,
   esHora,
   LETRAS_DIA,
   ordenarBloques,
@@ -27,6 +27,7 @@ import type { Registro } from "../../sync/motor";
 import { nuevoId } from "../../util/bytes";
 import { campo, confirmarPeligro, dialogo, dialogoFormulario, h, tostada } from "../dom";
 import { texto } from "./comunes";
+import { propias, selectorCategoriaEvento } from "./categorias";
 
 /** Evento tal como se pinta (puede ser «virtual», como el aniversario). */
 export type EventoVisible = Evento & { virtual?: true; por?: string; actualizado?: string };
@@ -64,7 +65,7 @@ export async function verEvento(app: Merviri, o: Ocurrencia<EventoVisible>) {
   const autor = esIdPersona(e.por) ? pareja.personas[e.por].nombre : null;
   const cuerpo = h("div", { class: "detalle-evento" },
     h("p", {}, h("span", { class: `pastilla pastilla-${colorDe(app, e.quien)}` }, textoQuien(app, e.quien)), " ",
-      h("span", { class: "secundario" }, `${emojiCategoria(e.categoria)} ${CATEGORIAS.find((c) => c.id === e.categoria)?.nombre ?? ""}`)),
+      h("span", { class: "secundario" }, `${infoCategoriaEvento(e.categoria, propias(app)).emoji} ${infoCategoriaEvento(e.categoria, propias(app)).nombre}`)),
     h("p", {}, `🕒 ${textoCuando(o)}`),
     e.lugar ? h("p", {}, `📍 ${e.lugar}`) : null,
     e.repeticion ? h("p", {}, `↻ ${textoRepeticionEvento(e.repeticion)}${e.hasta ? ` hasta el ${fechaLarga(e.hasta)}` : ""}`) : null,
@@ -145,10 +146,7 @@ export async function editarEvento(app: Merviri, e: Registro<Evento> | null, dia
     h("option", { value: "ambas", selected: base.quien === "ambas" }, "Las dos"),
     h("option", { value: yo, selected: base.quien === yo }, `${pareja.personas[yo].nombre} (yo)`),
     h("option", { value: otra, selected: base.quien === otra }, pareja.personas[otra].nombre));
-  const categorias = h("div", { class: "selector-categoria", role: "radiogroup", "aria-label": "Tipo" },
-    CATEGORIAS.filter((c) => c.id !== "festivo").map((c) => h("label", {},
-      h("input", { type: "radio", name: "categoria", value: c.id, checked: base.categoria === c.id }),
-      h("span", {}, `${c.emoji} ${c.nombre}`))));
+  const categorias = selectorCategoriaEvento(app, base.categoria);
   const todoDia = h("input", { type: "checkbox", name: "todoElDia", checked: base.todoElDia });
   const inicio = h("input", { type: "date", name: "inicio", value: base.inicio, required: true });
   const fin = h("input", { type: "date", name: "fin", value: base.fin, required: true });
@@ -201,7 +199,7 @@ export async function editarEvento(app: Merviri, e: Registro<Evento> | null, dia
       ...base,
       titulo: texto(d, "titulo").trim(),
       quien: q,
-      categoria: (texto(d, "categoria") || "plan") as Categoria,
+      categoria: (texto(d, "categoria") || "plan") as Evento["categoria"],
       inicio: ini,
       fin: texto(d, "fin") || ini,
       todoElDia: todo,

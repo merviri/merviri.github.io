@@ -1,3 +1,4 @@
+import { deAmbito, infoCategoria, type CategoriaPropia, type IdPropia, type InfoCategoria } from "./categorias";
 import { diasEntre, esFecha, sumarDias, type Fecha } from "./fechas";
 import type { IdPersona } from "./pareja";
 
@@ -30,7 +31,10 @@ export const CATEGORIAS: { id: Categoria; emoji: string; nombre: string }[] = [
   // Solo los festivos que pone la app (no se elige al apuntar).
   { id: "festivo", emoji: "🎉", nombre: "Festivo" },
 ];
-export const emojiCategoria = (c: Categoria) => CATEGORIAS.find((x) => x.id === c)?.emoji ?? "📌";
+/** Nombre e icono de la categoría de un evento (fija o propia; si se borró, «Otro»). */
+export const infoCategoriaEvento = (c: string, propias: CategoriaPropia[] = []): InfoCategoria =>
+  infoCategoria(c, CATEGORIAS, deAmbito(propias, "evento"), { emoji: "📌", nombre: "Otro" });
+export const emojiCategoria = (c: string, propias: CategoriaPropia[] = []) => infoCategoriaEvento(c, propias).emoji;
 /**
  * «Vacaciones / libre»: esos días (o esas horas) no cuenta el horario habitual
  * de esa persona, y no la ocupan. Sirve para vacaciones, festivos y tardes libres.
@@ -58,7 +62,8 @@ export interface Evento {
   id: string;
   titulo: string;
   quien: Quien;
-  categoria: Categoria;
+  /** Una de las fijas o una propia («p-…»). */
+  categoria: Categoria | IdPropia;
   inicio: Fecha;
   /** Último día (igual a inicio si es de un solo día). */
   fin: Fecha;

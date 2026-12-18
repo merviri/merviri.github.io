@@ -21,6 +21,7 @@ import type { Registro } from "../../sync/motor";
 import { h } from "../dom";
 import { ajustesFestivos, colorDe, diaLargo, editarEvento, editarHorario, textoQuien, verEvento, type EventoVisible } from "./evento";
 import { filaTarea } from "./tareas";
+import { propias } from "./categorias";
 
 type Vista = "mes" | "semana" | "agenda";
 type Filtro = "todo" | "mio" | "otra" | "ambas";
@@ -75,7 +76,7 @@ export function filaEvento(app: Merviri, o: Ocurrencia<EventoVisible>, dia: Fech
   return h("li", {},
     h("button", { type: "button", class: `evento borde-${colorDe(app, e.quien)}`, onclick: () => void verEvento(app, o) },
       h("span", { class: "hora" }, textoHora(o, dia)),
-      h("span", { class: "titulo-evento" }, `${emojiCategoria(e.categoria)} ${e.titulo}`),
+      h("span", { class: "titulo-evento" }, `${emojiCategoria(e.categoria, propias(app))} ${e.titulo}`),
       h("span", { class: "meta" },
         h("span", { class: `pastilla pastilla-${colorDe(app, e.quien)}` }, textoQuien(app, e.quien)),
         e.lugar ? h("span", {}, `📍 ${e.lugar}`) : null,

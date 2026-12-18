@@ -1,3 +1,4 @@
+import { deAmbito, infoCategoria, type CategoriaPropia, type IdPropia, type InfoCategoria } from "./categorias";
 import { esFecha, type Fecha } from "./fechas";
 import type { IdPersona } from "./pareja";
 
@@ -54,7 +55,8 @@ export interface Gasto {
   /** Gasto: entre quién se reparte. Transferencia: a quién se paga (una sola persona). */
   reparto: Reparto;
   fecha: Fecha;
-  categoria: CategoriaGasto;
+  /** Una de las fijas o una propia («p-…»). */
+  categoria: CategoriaGasto | IdPropia;
   nota: string | null;
   /** Si viene de un gasto fijo. */
   fijo: string | null;
@@ -74,7 +76,10 @@ export const CATEGORIAS_GASTO: { id: CategoriaGasto; emoji: string; nombre: stri
   { id: "mascotas", emoji: "🐾", nombre: "Mascotas" },
   { id: "otros", emoji: "📦", nombre: "Otros" },
 ];
-export const emojiGasto = (c: CategoriaGasto) => CATEGORIAS_GASTO.find((x) => x.id === c)?.emoji ?? "📦";
+/** Nombre e icono de la categoría de un gasto (fija o propia; si se borró, «Otros»). */
+export const infoCategoriaGasto = (c: string, propias: CategoriaPropia[] = []): InfoCategoria =>
+  infoCategoria(c, CATEGORIAS_GASTO, deAmbito(propias, "gasto"), { emoji: "📦", nombre: "Otros" });
+export const emojiGasto = (c: string, propias: CategoriaPropia[] = []) => infoCategoriaGasto(c, propias).emoji;
 
 export interface GastoFijo {
   id: string;
@@ -83,7 +88,8 @@ export interface GastoFijo {
   importe: number;
   pagadoPor: string;
   reparto: Reparto;
-  categoria: CategoriaGasto;
+  /** Una de las fijas o una propia («p-…»). */
+  categoria: CategoriaGasto | IdPropia;
   /** Día del mes (1–28) en que se apunta. */
   dia: number;
   activo: boolean;
@@ -282,7 +288,7 @@ export function ultimoGastoDe<G extends Gasto & { por?: string; actualizado: str
 
 /** Total por categoría (solo gastos, no transferencias) y por quién pagó. */
 export function resumen(gastos: Gasto[]) {
-  const porCategoria = new Map<CategoriaGasto, number>();
+  const porCategoria = new Map<string, number>();
   const porQuien = new Map<string, number>();
   let total = 0;
   for (const g of gastos) {
@@ -321,11 +327,11 @@ export function participantes(b: Bote, nombres: Record<IdPersona, string>): Part
 
 const csv = (x: string) => (/[;"\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x);
 
-export function exportarCsv(gastos: Gasto[], nombre: (id: string) => string, moneda: string): string {
+export function exportarCsv(gastos: Gasto[], nombre: (id: string) => string, moneda: string, propias: CategoriaPropia[] = []): string {
   const filas = [["Fecha", "Tipo", "Concepto", "Categoría", `Importe (${moneda})`, "Pagó", "Para", "Nota"].join(";")];
   for (const g of [...gastos].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
     const para = Object.entries(partes(g)).map(([p, c]) => `${nombre(p)} ${(c / 100).toFixed(2).replace(".", ",")}`).join(", ");
-    filas.push([g.fecha, g.tipo === "gasto" ? "Gasto" : "Transferencia", csv(g.concepto), CATEGORIAS_GASTO.find((c) => c.id === g.categoria)?.nombre ?? "",
+    filas.push([g.fecha, g.tipo === "gasto" ? "Gasto" : "Transferencia", csv(g.concepto), infoCategoriaGasto(g.categoria, propias).nombre,
       (g.importe / 100).toFixed(2).replace(".", ","), csv(nombre(g.pagadoPor)), csv(para), csv(g.nota ?? "")].join(";"));
   }
   return `﻿${filas.join("\r\n")}\r\n`;

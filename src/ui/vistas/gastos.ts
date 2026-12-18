@@ -7,6 +7,7 @@ import {
   comoSaldar,
   dinero,
   emojiGasto,
+  infoCategoriaGasto,
   esDeLasDos,
   exportarCsv,
   botePorDefecto,
@@ -39,6 +40,7 @@ import type { Registro } from "../../sync/motor";
 import { nuevoId } from "../../util/bytes";
 import { campo, conBoton, confirmarPeligro, descargar, dialogo, dialogoFormulario, h, tostada } from "../dom";
 import { texto, volver } from "./comunes";
+import { propias, selectCategoriaGasto } from "./categorias";
 
 type Pestana = "gastos" | "resumen" | "fijos";
 let pestana: Pestana = "gastos";
@@ -311,7 +313,7 @@ export function vistaBote(app: Merviri, id: string): HTMLElement {
       h("button", { type: "button", class: "boton boton-primario", onclick: () => void editarGasto(app, b, null) }, "+ Gasto"),
       h("button", {
         type: "button", class: "boton",
-        onclick: () => descargar(`merviri-gastos-${b.nombre.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/gi, "-")}.csv`, exportarCsv(gs, (x) => nombreDe(ps, x), b.moneda), "text/csv;charset=utf-8"),
+        onclick: () => descargar(`merviri-gastos-${b.nombre.toLowerCase().replace(/[^a-z0-9áéíóúñ]+/gi, "-")}.csv`, exportarCsv(gs, (x) => nombreDe(ps, x), b.moneda, propias(app)), "text/csv;charset=utf-8"),
       }, "Exportar (CSV)")),
     h("div", { class: "segmentado arriba" }, (["gastos", "resumen", "fijos"] as const).map((p) => h("button", {
       type: "button", role: "tab", "aria-selected": String(pestana === p), onclick: () => { pestana = p; app.refrescar(); },
@@ -334,6 +336,7 @@ function resumenBoteDeLasDos(app: Merviri, b: Bote, ps: Participante[], gs: Gast
 
 function listaMovimientos(app: Merviri, b: Bote, ps: Participante[], gs: Registro<Gasto>[]): HTMLElement {
   if (!gs.length) return h("p", { class: "secundario" }, "Todavía no hay gastos. Apuntad el primero con «+ Gasto».");
+  const props = propias(app);
   const porMes = new Map<string, Registro<Gasto>[]>();
   for (const g of gs) porMes.set(g.fecha.slice(0, 7), [...(porMes.get(g.fecha.slice(0, 7)) ?? []), g]);
   return h("div", {}, [...porMes.entries()].map(([m, lista]) => h("div", {},
@@ -344,7 +347,7 @@ function listaMovimientos(app: Merviri, b: Bote, ps: Participante[], gs: Registr
         : para.length === ps.length ? "para todos" : `para ${para.map((x) => nombreDe(ps, x)).join(" y ")}`;
       return h("li", {}, h("button", { type: "button", class: "elemento gasto", onclick: () => void editarGasto(app, b, g) },
         h("span", { class: "fila-gasto" },
-          h("span", { class: "emoji-grande", "aria-hidden": "true" }, g.tipo === "transferencia" ? "💸" : emojiGasto(g.categoria)),
+          h("span", { class: "emoji-grande", "aria-hidden": "true" }, g.tipo === "transferencia" ? "💸" : emojiGasto(g.categoria, props)),
           h("span", { class: "crece" },
             h("b", {}, g.tipo === "transferencia" ? `${nombreDe(ps, g.pagadoPor)} pagó a ${nombreDe(ps, para[0]!)}` : g.concepto),
             h("small", { class: "secundario" }, `${fechaCorta(g.fecha)} · ${g.tipo === "gasto" ? `pagó ${nombreDe(ps, g.pagadoPor)} ${paraTexto}` : "pago"}${g.fijo ? " · fijo" : ""}`),
@@ -367,7 +370,7 @@ function vistaResumen(app: Merviri, b: Bote, ps: Participante[], gs: Gasto[]): H
       ? h("ul", { class: "barras" }, r.porCategoria.map(([c, v]) => {
         const barra = h("span", { class: "barra" });
         barra.style.width = `${Math.max(3, (v / max) * 100)}%`;
-        const cat = CATEGORIAS_GASTO.find((x) => x.id === c)!;
+        const cat = infoCategoriaGasto(c, propias(app));
         return h("li", {}, h("span", { class: "etiqueta-barra" }, `${cat.emoji} ${cat.nombre}`), h("span", { class: "pista" }, barra), h("b", {}, dinero(v, b.moneda)));
       }))
       : h("p", { class: "secundario" }, "Sin gastos este mes."),
@@ -381,7 +384,7 @@ function vistaFijos(app: Merviri, b: Bote, ps: Participante[]): HTMLElement {
     h("p", { class: "secundario" }, "Se apuntan solos cada mes el día que elijáis (alquiler, luz, internet, suscripciones…)."),
     fijos.length
       ? h("ul", { class: "elementos" }, fijos.map((f) => h("li", {}, h("button", { type: "button", class: "elemento", onclick: () => void editarFijo(app, b, ps, f) },
-        h("span", {}, `${emojiGasto(f.categoria)} ${f.concepto} · ${dinero(f.importe, b.moneda)}`),
+        h("span", {}, `${emojiGasto(f.categoria, propias(app))} ${f.concepto} · ${dinero(f.importe, b.moneda)}`),
         h("small", { class: "secundario" }, `Día ${f.dia} · paga ${nombreDe(ps, f.pagadoPor)}${f.activo ? "" : " · en pausa"}`)))))
       : null,
     h("div", { class: "botones" }, h("button", { type: "button", class: "boton", onclick: () => void editarFijo(app, b, ps, null) }, "+ Gasto fijo")),
@@ -391,6 +394,12 @@ function vistaFijos(app: Merviri, b: Bote, ps: Participante[]): HTMLElement {
 // ---------------------------------------------------------------------------
 // Diálogos
 // ---------------------------------------------------------------------------
+
+/** La categoría elegida en el formulario (una fija o una propia; «Otros» si no hay). */
+function categoriaLeida(d: FormData): Gasto["categoria"] {
+  const c = texto(d, "categoria");
+  return (c && c !== "__nueva__" ? c : "otros") as Gasto["categoria"];
+}
 
 async function guardarMovimiento(app: Merviri, b: Bote, g: Gasto, previo: Gasto | null) {
   const p = problemaGasto(g, gente(app, b).map((x) => x.id));
@@ -494,7 +503,7 @@ export async function editarGasto(app: Merviri, inicial: Bote, g: Registro<Gasto
     huecoReparto,
     h("div", { class: "fila" },
       campo("Fecha", h("input", { type: "date", name: "fecha", value: g?.fecha ?? hoy(), required: true })),
-      campo("Categoría", h("select", { name: "categoria" }, CATEGORIAS_GASTO.map((c) => h("option", { value: c.id, selected: (g?.categoria ?? "compra") === c.id }, `${c.emoji} ${c.nombre}`))))),
+      campo("Categoría", selectCategoriaGasto(app, g?.categoria ?? "compra"))),
     campo("Nota (opcional)", h("input", { name: "nota", value: g?.nota ?? "", maxlength: 200 })),
     g ? h("button", { type: "button", class: "enlace-boton peligro", onclick: (ev: Event) => { borrar = true; (ev.target as HTMLElement).closest("form")!.requestSubmit(); } }, "Borrar el gasto") : null,
   ], g ? "Guardar" : "Añadir", async (d) => {
@@ -527,7 +536,7 @@ export async function editarGasto(app: Merviri, inicial: Bote, g: Registro<Gasto
     const nuevo: Gasto = {
       id: g?.id ?? nuevoId(), tipo: "gasto", concepto: texto(d, "concepto").trim(), importe, original,
       pagadoPor: texto(d, "pagadoPor"), reparto: rep, fecha: texto(d, "fecha"),
-      categoria: (texto(d, "categoria") || "otros") as CategoriaGasto, nota: texto(d, "nota").trim() || null, fijo: g?.fijo ?? null,
+      categoria: categoriaLeida(d), nota: texto(d, "nota").trim() || null, fijo: g?.fijo ?? null,
     };
     await guardarMovimiento(app, b, nuevo, g);
     tostada(g ? "Guardado" : selectorBote ? `Apuntado en ${b.emoji} ${b.nombre}: ${dinero(importe, b.moneda)}` : `Apuntado: ${dinero(importe, b.moneda)}`);
@@ -544,7 +553,7 @@ async function editarFijo(app: Merviri, b: Bote, ps: Participante[], f: Registro
       campo("Día del mes", h("input", { type: "number", name: "dia", min: 1, max: 28, value: f?.dia ?? 1, required: true }))),
     campo("Paga", h("select", { name: "pagadoPor" }, ps.map((p) => h("option", { value: p.id, selected: (f?.pagadoPor ?? app.persona) === p.id }, p.nombre)))),
     reparto.nodo,
-    campo("Categoría", h("select", { name: "categoria" }, CATEGORIAS_GASTO.map((c) => h("option", { value: c.id, selected: (f?.categoria ?? "facturas") === c.id }, `${c.emoji} ${c.nombre}`)))),
+    campo("Categoría", selectCategoriaGasto(app, f?.categoria ?? "facturas")),
     h("label", { class: "casilla" }, h("input", { type: "checkbox", name: "activo", checked: f?.activo ?? true }), h("span", {}, "Activo")),
     f ? h("button", { type: "button", class: "enlace-boton peligro", onclick: (ev: Event) => { borrar = true; (ev.target as HTMLElement).closest("form")!.requestSubmit(); } }, "Borrar el gasto fijo") : null,
   ], f ? "Guardar" : "Añadir", async (d) => {
@@ -555,7 +564,7 @@ async function editarFijo(app: Merviri, b: Bote, ps: Participante[], f: Registro
     if (!(dia >= 1 && dia <= 28)) throw new Error("El día tiene que estar entre 1 y 28.");
     const nuevo: GastoFijo = {
       id: f?.id ?? nuevoId(), bote: b.id, concepto: texto(d, "concepto").trim(), importe: imp, pagadoPor: texto(d, "pagadoPor"),
-      reparto: reparto.leer(d), categoria: texto(d, "categoria") as CategoriaGasto, dia, activo: d.get("activo") === "on",
+      reparto: reparto.leer(d), categoria: categoriaLeida(d), dia, activo: d.get("activo") === "on",
     };
     const p = problemaGasto({ ...nuevo, id: "x", tipo: "gasto", original: null, fecha: hoy(), nota: null, fijo: null }, ps.map((x) => x.id));
     if (p) throw new Error(p);
