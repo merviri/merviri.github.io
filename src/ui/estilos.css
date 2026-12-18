@@ -737,5 +737,15 @@ a.ficha { text-decoration: none; color: inherit; }
 .novedad li { margin: 0.25rem 0; }
 section > .novedad + .novedad { margin-top: 1.2rem; }
 
-/* Listas: modo «Ordenar» */
-.tarjetas-lista.ordenando .boton-icono:disabled { opacity: 0.3; }
+/* Ordenar arrastrando (asa «⠿») */
+.asa-ordenar {
+  flex: none; min-width: 2.4rem; min-height: 2.6rem; padding: 0 0.4rem; border: 0; background: none;
+  color: var(--texto-2); font-size: 1.3rem; line-height: 1; cursor: grab;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.asa-ordenar:focus-visible { outline: 3px solid var(--foco); border-radius: 8px; }
+.arrastrando { position: relative; z-index: 5; cursor: grabbing; }
+.arrastrando .asa-ordenar { cursor: grabbing; color: var(--texto); }
+.elementos li.arrastrando { background: var(--superficie); box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); border-radius: 10px; }
+.tarjetas-lista li.arrastrando .tarjeta-enlace { box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); }
+.tarjetas-lista.ordenando .tarjeta-enlace { padding-right: 0.3rem; }

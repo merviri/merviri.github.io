@@ -31,6 +31,8 @@ export interface Bote {
   /** Amigos (además de las dos). */
   amigos: Participante[];
   archivado: boolean;
+  /** Orden a mano (los antiguos no lo tienen). */
+  orden?: number;
 }
 
 export type ModoReparto = "iguales" | "partes" | "importes";

@@ -17,6 +17,7 @@ import {
   type Tamano,
 } from "../dominio/album";
 import { hoy, type Fecha } from "../dominio/fechas";
+import { compararOrden } from "../dominio/orden";
 import { fechaExif } from "../fotos/exif";
 import { reducidas } from "../fotos/imagen";
 import { esVideo, prepararVideo, trocear } from "../fotos/video";
@@ -91,7 +92,7 @@ export class ServicioAlbum {
   }
 
   albumes(): Registro<Album>[] {
-    return this.app.lista<Album>(RUTA_ALBUMES).sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+    return this.app.lista<Album>(RUTA_ALBUMES).sort((a, b) => compararOrden(a, b) || a.nombre.localeCompare(b.nombre, "es"));
   }
 
   // -------------------------------------------------------------------------

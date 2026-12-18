@@ -2,7 +2,6 @@ import type { Merviri } from "../../app/app";
 import { haceCuanto } from "../../dominio/fechas";
 import {
   EMOJIS_LISTA,
-  moverEnOrden,
   ordenarElementos,
   PLANTILLAS,
   problemaElemento,
@@ -17,6 +16,7 @@ import type { Registro } from "../../sync/motor";
 import { nuevoId } from "../../util/bytes";
 import { avisarElemento } from "../../app/eventos";
 import { campo, confirmarPeligro, dialogoFormulario, h, tostada } from "../dom";
+import { asaOrdenar, filaOrdenando, guardarOrden, ordenable } from "../ordenar";
 import { texto, volver } from "./comunes";
 
 const pendientesDe = (app: Merviri, l: Lista) =>
@@ -26,15 +26,8 @@ export function listasOrdenadas(app: Merviri): Registro<Lista>[] {
   return app.lista<Lista>(RUTA_LISTAS).sort((a, b) => a.orden - b.orden || a.nombre.localeCompare(b.nombre, "es"));
 }
 
-/** En la pantalla de listas: modo «Ordenar» (con ↑ ↓ en cada lista). */
+/** En la pantalla de listas: modo «Ordenar» (arrastrando el asa de cada lista). */
 let ordenando = false;
-
-async function moverLista(app: Merviri, listas: Registro<Lista>[], id: string, paso: -1 | 1) {
-  for (const c of moverEnOrden(listas, id, paso)) {
-    const l = listas.find((x) => x.id === c.id)!;
-    await app.guardar<Lista>(RUTA_LISTAS, { id: l.id, nombre: l.nombre, emoji: l.emoji, orden: c.orden });
-  }
-}
 
 /** Pantalla con todas las listas. */
 export function vistaListas(app: Merviri): HTMLElement {
@@ -52,12 +45,10 @@ export function vistaListas(app: Merviri): HTMLElement {
           : null,
         ordenando ? null : h("button", { type: "button", class: "boton boton-primario", onclick: () => void nuevaLista(app) }, "+ Nueva")),
     ),
+    ordenando ? h("p", { class: "secundario pequeno" }, "Arrastra ⠿ para cambiar el orden.") : null,
     ordenando
-      ? h("ul", { class: "tarjetas-lista ordenando" }, listas.map((l, i) => h("li", {}, h("div", { class: "tarjeta-enlace" },
-        h("span", { class: "emoji-grande", "aria-hidden": "true" }, l.emoji),
-        h("span", { class: "crece" }, h("b", {}, l.nombre)),
-        h("button", { type: "button", class: "boton-icono", "aria-label": `Subir «${l.nombre}»`, disabled: i === 0, onclick: () => void moverLista(app, listas, l.id, -1) }, "↑"),
-        h("button", { type: "button", class: "boton-icono", "aria-label": `Bajar «${l.nombre}»`, disabled: i === listas.length - 1, onclick: () => void moverLista(app, listas, l.id, 1) }, "↓")))))
+      ? ordenable(h("ul", { class: "tarjetas-lista ordenando" }, listas.map((l) => filaOrdenando(l.id, l.emoji, l.nombre))),
+        (ids, movido) => void guardarOrden(app, RUTA_LISTAS, listas, ids, movido))
       : listas.length
       ? h("ul", { class: "tarjetas-lista" }, listas.map((l) => {
         const n = pendientesDe(app, l);
@@ -138,13 +129,14 @@ export function vistaLista(app: Merviri, id: string): HTMLElement {
       });
     });
     const quien = e.hecho && e.hechoPor ? pareja.personas[e.hechoPor] : null;
-    return h("li", { class: e.hecho ? "hecho" : "" },
+    return h("li", { class: e.hecho ? "hecho" : "", "data-id": e.id },
       h("label", { class: "casilla-grande" }, casilla, h("span", { class: "marca", "aria-hidden": "true" })),
       h("button", { type: "button", class: "elemento", onclick: () => void editarElemento(app, ruta, e) },
         h("span", {}, e.cantidad ? h("b", { class: "cantidad" }, `${e.cantidad} `) : null, e.texto),
         e.nota ? h("small", { class: "secundario" }, e.nota) : null,
         quien ? h("small", { class: "secundario" }, `${quien.nombre} · ${haceCuanto(e.hechoEn!)}`) : null,
-      ));
+      ),
+      !e.hecho && pendientes.length > 1 ? asaOrdenar(e.texto) : null);
   };
 
   return h("section", {},
@@ -155,7 +147,7 @@ export function vistaLista(app: Merviri, id: string): HTMLElement {
     ),
     form,
     pendientes.length
-      ? h("ul", { class: "elementos" }, pendientes.map(fila))
+      ? ordenable(h("ul", { class: "elementos" }, pendientes.map(fila)), (ids, movido) => void guardarOrden(app, ruta, pendientes, ids, movido))
       : h("p", { class: "secundario centro arriba" }, hechos.length ? "¡Todo hecho! ✨" : "Lista vacía. Escribe arriba para añadir."),
     hechos.length
       ? h("details", { class: "hechos" },

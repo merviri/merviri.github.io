@@ -1,21 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fotoIgual } from "../src/dominio/album";
-import { moverEnOrden } from "../src/dominio/listas";
 import { NOVEDADES, novedadesPendientes, ultimaNovedad } from "../src/novedades";
-
-describe("reordenar listas", () => {
-  const ls = [{ id: "a", orden: 5 }, { id: "b", orden: 1700000000000 }, { id: "c", orden: 1800000000000 }];
-
-  it("sube y baja, y solo cambia lo necesario", () => {
-    expect(moverEnOrden(ls, "c", -1)).toEqual([{ id: "a", orden: 10 }, { id: "c", orden: 20 }, { id: "b", orden: 30 }]);
-    const ya = [{ id: "a", orden: 10 }, { id: "c", orden: 20 }, { id: "b", orden: 30 }];
-    expect(moverEnOrden(ya, "b", -1)).toEqual([{ id: "b", orden: 20 }, { id: "c", orden: 30 }]);
-    expect(moverEnOrden(ya, "a", 1)).toEqual([{ id: "c", orden: 10 }, { id: "a", orden: 20 }]);
-    expect(moverEnOrden(ls, "a", -1)).toEqual([]);
-    expect(moverEnOrden(ls, "c", 1)).toEqual([]);
-    expect(moverEnOrden(ls, "x", 1)).toEqual([]);
-  });
-});
 
 describe("fotos repetidas", () => {
   const f = (x: Partial<{ huella: string; nombre: string; fecha: string; hora: string | null; papelera: string | null }>) =>

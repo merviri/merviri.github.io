@@ -1,4 +1,5 @@
 import { diasEntre, esFecha, sumarDias, type Fecha } from "./fechas";
+import { compararOrden } from "./orden";
 import { otraPersona, type IdPersona } from "./pareja";
 
 /**
@@ -38,6 +39,8 @@ export interface Tarea {
   hechaPor: IdPersona | null;
   hechaEn: string | null;
   recordatorio: Recordatorio | null;
+  /** Orden a mano entre las del mismo día o sin fecha (las antiguas no lo tienen). */
+  orden?: number;
 }
 
 export function sumarPeriodo(f: Fecha, r: Repeticion): Fecha {
@@ -110,7 +113,7 @@ export function agrupar<T extends Tarea>(tareas: T[], hoyF: Fecha): Record<Secci
   const g: Record<Seccion, T[]> = { atrasadas: [], hoy: [], semana: [], despues: [], sinFecha: [] };
   for (const t of tareas) if (!t.hecha) g[seccion(t, hoyF)].push(t);
   for (const k of Object.keys(g) as Seccion[]) {
-    g[k].sort((a, b) => (a.fecha ?? "").localeCompare(b.fecha ?? "") || a.titulo.localeCompare(b.titulo, "es"));
+    g[k].sort((a, b) => (a.fecha ?? "").localeCompare(b.fecha ?? "") || compararOrden(a, b) || a.titulo.localeCompare(b.titulo, "es"));
   }
   return g;
 }

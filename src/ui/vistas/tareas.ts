@@ -20,6 +20,8 @@ import type { Registro } from "../../sync/motor";
 import { nuevoId } from "../../util/bytes";
 import { avisarRecordatorio, avisarTarea } from "../../app/eventos";
 import { campo, dialogoFormulario, h, tostada } from "../dom";
+import { mantenerOrden } from "../../dominio/orden";
+import { asaOrdenar, guardarOrden, ordenable } from "../ordenar";
 import { texto } from "./comunes";
 
 type Filtro = "todas" | "mias" | "otra" | "ambas";
@@ -129,7 +131,15 @@ export function vistaTareas(app: Merviri): HTMLElement {
     hayAlgo
       ? SECCIONES.filter((s) => grupos[s.id].length).map((s) => h("div", {},
         h("h2", { class: `titulo-seccion ${s.id === "atrasadas" ? "atrasada" : ""}` }, s.titulo),
-        h("ul", { class: "elementos" }, grupos[s.id].map((t) => filaTarea(app, t, hoyF)))))
+        // Las de hoy y las sin fecha se ordenan a mano; las demás, por su día.
+        (s.id === "hoy" || s.id === "sinFecha") && grupos[s.id].length > 1
+          ? ordenable(h("ul", { class: "elementos" }, grupos[s.id].map((t) => {
+            const li = filaTarea(app, t, hoyF);
+            li.dataset["id"] = t.id;
+            li.append(asaOrdenar(t.titulo));
+            return li;
+          })), (ids, movido) => void guardarOrden(app, RUTA_TAREAS, grupos[s.id], ids, movido))
+          : h("ul", { class: "elementos" }, grupos[s.id].map((t) => filaTarea(app, t, hoyF)))))
       : h("p", { class: "secundario centro arriba-mas" }, todas.length ? "Nada pendiente por aquí ✨" : "Todavía no hay tareas. Crea la primera con «+ Nueva»."),
     hechas.length
       ? h("details", { class: "hechos" },
@@ -228,6 +238,7 @@ export async function editarTarea(app: Merviri, t: Registro<Tarea> | null) {
       hechaPor: t?.hechaPor ?? null,
       hechaEn: t?.hechaEn ?? null,
       recordatorio: t?.recordatorio ?? null,
+      ...mantenerOrden(t),
     };
     if (nueva.repeticion && !nueva.fecha) nueva.fecha = hoyF;
     const p = problemaTarea(nueva);

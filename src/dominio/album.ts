@@ -79,6 +79,8 @@ export interface Album {
   plan: string | null;
   /** Dónde fue (para el mapa). Los álbumes antiguos no lo tienen. */
   lugar?: Lugar | null;
+  /** Orden a mano (los antiguos no lo tienen). */
+  orden?: number;
 }
 
 export const albumDePlan = (plan: string) => `plan-${plan}`;

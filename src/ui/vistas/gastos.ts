@@ -42,12 +42,16 @@ import { nuevoId } from "../../util/bytes";
 import { campo, conBoton, confirmarPeligro, descargar, dialogo, dialogoFormulario, h, tostada } from "../dom";
 import { texto, volver } from "./comunes";
 import { propias, selectCategoriaGasto } from "./categorias";
+import { compararOrden, mantenerOrden } from "../../dominio/orden";
+import { filaOrdenando, guardarOrden, ordenable } from "../ordenar";
 
 type Pestana = "gastos" | "resumen" | "fijos";
 let pestana: Pestana = "gastos";
 let mesResumen: string = hoy().slice(0, 7);
 /** En la lista de Gastos: los botes o el resumen del mes de todos juntos. */
 let vistaLista: "botes" | "resumen" = "botes";
+/** Modo «Ordenar botes» (arrastrando el asa de cada uno). */
+let ordenandoBotes = false;
 
 const MES = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
 const nombreMes = (m: string) => MES.format(new Date(`${m}-15T12:00:00Z`));
@@ -80,15 +84,15 @@ export async function asegurarCasa(app: Merviri) {
     return;
   }
   if (hayQueLlamarloRutina(botes(app))) {
-    await app.guardar<Bote>(RUTA_BOTES, { id: casa.id, nombre: NOMBRE_RUTINA, emoji: casa.emoji, moneda: casa.moneda, amigos: casa.amigos, archivado: casa.archivado });
+    await app.guardar<Bote>(RUTA_BOTES, { id: casa.id, nombre: NOMBRE_RUTINA, emoji: casa.emoji, moneda: casa.moneda, amigos: casa.amigos, archivado: casa.archivado, ...mantenerOrden(casa) });
   }
 }
 
-/** Los botes activos, el de por defecto primero. */
+/** Los botes activos: el de por defecto («Rutina») siempre primero, y luego en vuestro orden. */
 function botesParaApuntar(app: Merviri): Registro<Bote>[] {
   const activos = botes(app).filter((b) => !b.archivado);
   const defecto = botePorDefecto(activos);
-  return activos.sort((a, b) => (a.id === defecto?.id ? -1 : b.id === defecto?.id ? 1 : a.nombre.localeCompare(b.nombre, "es")));
+  return activos.sort((a, b) => (a.id === defecto?.id ? -1 : b.id === defecto?.id ? 1 : compararOrden(a, b) || a.nombre.localeCompare(b.nombre, "es")));
 }
 
 /** «+ Gasto» desde la lista: se elige el bote dentro del formulario (por defecto, «Rutina»). */
@@ -239,7 +243,9 @@ export function vistaGastos(app: Merviri): HTMLElement {
     void asegurarCasa(app);
   }
   const defecto = botePorDefecto(botes(app));
-  const lista = botes(app).sort((a, b) => (a.id === ID_CASA ? -1 : b.id === ID_CASA ? 1 : a.nombre.localeCompare(b.nombre, "es")));
+  const lista = botes(app).sort((a, b) => compararOrden(a, b) || (a.id === ID_CASA ? -1 : b.id === ID_CASA ? 1 : a.nombre.localeCompare(b.nombre, "es")));
+  const activos = lista.filter((b) => !b.archivado);
+  if (activos.length < 2) ordenandoBotes = false;
   const fila = (b: Registro<Bote>) => {
     const gs = app.lista<Gasto>(rutaGastos(b.id));
     const total = resumen(gs).total;
@@ -264,8 +270,16 @@ export function vistaGastos(app: Merviri): HTMLElement {
     h("div", { class: "segmentado arriba" },
       h("button", { type: "button", role: "tab", "aria-selected": String(vistaLista === "botes"), onclick: () => { vistaLista = "botes"; app.refrescar(); } }, "Botes"),
       h("button", { type: "button", role: "tab", "aria-selected": String(vistaLista === "resumen"), onclick: () => { vistaLista = "resumen"; app.refrescar(); } }, "Resumen")),
-    vistaLista === "resumen" ? resumenDelMes(app) : [
-      h("ul", { class: "tarjetas-lista" }, lista.filter((b) => !b.archivado).map(fila)),
+    vistaLista === "resumen" ? resumenDelMes(app) : ordenandoBotes ? [
+      h("p", { class: "secundario pequeno arriba" }, "Arrastra ⠿ para cambiar el orden."),
+      ordenable(h("ul", { class: "tarjetas-lista ordenando" }, activos.map((b) => filaOrdenando(b.id, b.emoji, b.nombre))),
+        (ids, movido) => void guardarOrden(app, RUTA_BOTES, activos, ids, movido)),
+      h("div", { class: "botones" }, h("button", { type: "button", class: "boton boton-primario", onclick: () => { ordenandoBotes = false; app.refrescar(); } }, "Hecho")),
+    ] : [
+      h("ul", { class: "tarjetas-lista" }, activos.map(fila)),
+      activos.length > 1
+        ? h("div", { class: "botones" }, h("button", { type: "button", class: "boton boton-pequeno", onclick: () => { ordenandoBotes = true; app.refrescar(); } }, "↕ Ordenar botes"))
+        : null,
       lista.some((b) => b.archivado)
         ? h("details", { class: "hechos" }, h("summary", {}, "Archivados"), h("ul", { class: "tarjetas-lista" }, lista.filter((b) => b.archivado).map(fila)))
         : null,
@@ -647,7 +661,7 @@ async function editarBote(app: Merviri, b: Registro<Bote> | null) {
     }
     const nuevo: Bote = {
       id: b?.id ?? nuevoId(), nombre, emoji: texto(d, "emoji").trim() || "💶", moneda: texto(d, "moneda") || "EUR",
-      amigos: b?.id === ID_CASA ? [] : lista, archivado: d.get("archivado") === "on",
+      amigos: b?.id === ID_CASA ? [] : lista, archivado: d.get("archivado") === "on", ...mantenerOrden(b),
     };
     await app.guardar<Bote>(RUTA_BOTES, nuevo);
     if (!b) creado = nuevo.id;

@@ -22,6 +22,8 @@ import { bloquearRedibujo } from "../bloqueo";
 import type { Registro } from "../../sync/motor";
 import { nuevoId } from "../../util/bytes";
 import { campo, conBoton, confirmarPeligro, dialogoFormulario, h, tostada } from "../dom";
+import { mantenerOrden } from "../../dominio/orden";
+import { filaOrdenando, guardarOrden, ordenable } from "../ordenar";
 import { texto, volver } from "./comunes";
 import { campoLugar } from "./mapa";
 import { conCoordenadas } from "../../dominio/mapa";
@@ -407,12 +409,25 @@ function pestanaFotos(app: Merviri, fotos: Foto[]): HTMLElement {
     cuadricula(app, lista))));
 }
 
+/** En «Álbumes»: modo «Ordenar» (arrastrando el asa de cada uno). */
+let ordenandoAlbumes = false;
+
 function pestanaAlbumes(app: Merviri, fotos: Foto[]): HTMLElement {
   const albumes = app.album!.albumes();
+  if (albumes.length < 2) ordenandoAlbumes = false;
   return h("div", {},
-    h("div", { class: "botones" }, h("button", { type: "button", class: "boton", onclick: () => void editarAlbum(app, null) }, "＋ Álbum"),
-      h("a", { class: "boton", href: "#mapa" }, "🗺️ Mapa")),
-    albumes.length
+    h("div", { class: "botones" },
+      ordenandoAlbumes ? null : h("button", { type: "button", class: "boton", onclick: () => void editarAlbum(app, null) }, "＋ Álbum"),
+      ordenandoAlbumes ? null : h("a", { class: "boton", href: "#mapa" }, "🗺️ Mapa"),
+      albumes.length > 1
+        ? h("button", { type: "button", class: `boton${ordenandoAlbumes ? " boton-primario" : ""}`, "aria-pressed": String(ordenandoAlbumes), onclick: () => { ordenandoAlbumes = !ordenandoAlbumes; app.refrescar(); } }, ordenandoAlbumes ? "Hecho" : "↕ Ordenar")
+        : null),
+    ordenandoAlbumes ? [
+      h("p", { class: "secundario pequeno arriba" }, "Arrastra ⠿ para cambiar el orden."),
+      ordenable(h("ul", { class: "tarjetas-lista ordenando" }, albumes.map((a) => filaOrdenando(a.id, a.emoji, a.nombre))),
+        (ids, movido) => void guardarOrden(app, RUTA_ALBUMES, albumes, ids, movido)),
+    ]
+    : albumes.length
       ? h("ul", { class: "tarjetas-lista arriba" }, albumes.map((a) => {
         const de = deAlbum(fotos, a.id);
         return h("li", {}, h("a", { class: "tarjeta-enlace", href: `#album/${a.id}` },
@@ -500,7 +515,7 @@ async function editarAlbum(app: Merviri, a: Registro<Album> | null) {
     }
     const nombre = texto(d, "nombre").trim();
     if (!nombre) throw new Error("Ponle un nombre.");
-    const nuevo: Album = { id: a?.id ?? nuevoId(), nombre, emoji: texto(d, "emoji").trim() || "📷", plan: a?.plan ?? null, lugar: lugar.valor() };
+    const nuevo: Album = { id: a?.id ?? nuevoId(), nombre, emoji: texto(d, "emoji").trim() || "📷", plan: a?.plan ?? null, lugar: lugar.valor(), ...mantenerOrden(a) };
     await app.guardar<Album>(RUTA_ALBUMES, nuevo);
     if (!a) creado = nuevo.id;
   });

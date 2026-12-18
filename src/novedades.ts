@@ -13,10 +13,18 @@ export interface Novedad {
 
 export const NOVEDADES: Novedad[] = [
   {
+    id: "2026-12-18-3",
+    titulo: "Ordenar arrastrando",
+    puntos: [
+      "↕️ Dentro de cada lista: arrastra el ⠿ de cada cosa para ponerla donde quieras.",
+      "📝 Las listas (Listas → «Ordenar»), los botes (Gastos → «↕ Ordenar botes») y los álbumes (Álbum → Álbumes → «↕ Ordenar»).",
+      "✅ Las tareas de «Hoy» y las de «Sin fecha» (las demás van por su día).",
+    ],
+  },
+  {
     id: "2026-12-18-2",
     titulo: "Listas, pagos, fotos y estas novedades",
     puntos: [
-      "📝 Las listas se pueden reordenar: en Listas, «Ordenar».",
       "💶 En la portada y en Gastos, el último pago de cada una, aunque lo apunte la otra: así sabéis hasta dónde lleváis apuntado.",
       "📷 Si alguna foto no se puede subir, «Reintentar» sube solo esas; y si una ya estaba en el álbum, avisa y no se repite.",
       "✨ Y esto: cuando Merviri se actualice, aquí arriba veréis lo nuevo.",
